@@ -51,7 +51,7 @@ Genres and districts:
 Nothing to install; you only need Python:
 
 ```bash
-python -m http.server 8765 --directory site
+python scripts/serve.py
 ```
 
 On macOS and Linux, use `python3` instead of `python`. Then open <http://localhost:8765> in a desktop browser.
