@@ -4,6 +4,8 @@
 
 把 Steam 上的 124,146 款游戏画成一座城市。数据来自 [FronkonGames/steam-games-dataset](https://huggingface.co/datasets/FronkonGames/steam-games-dataset)。
 
+**在线访问：<https://summer2048.github.io/steam-city-viz/>**（请用桌面浏览器打开）
+
 ![多伦多地图：市中心近景](docs/screenshots/downtown.jpg)
 
 ## 这是什么
@@ -48,10 +50,10 @@
 
 ## 运行
 
-不需要安装任何东西，只要有 Python：
+最简单的方式是直接打开[在线版](https://summer2048.github.io/steam-city-viz/)。在本地运行也不需要安装任何东西，只要有 Python：
 
 ```bash
-python -m http.server 8765 --directory site
+python scripts/serve.py
 ```
 
 macOS 和 Linux 上把 `python` 换成 `python3`。然后用桌面浏览器打开 <http://localhost:8765>。
