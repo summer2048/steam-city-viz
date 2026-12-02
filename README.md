@@ -1,103 +1,117 @@
-# City of Steam · 蒸汽之城
+# City of Steam
 
-*An interactive, hand-drawn city built from 124,146 Steam games. Desktop browsers only. English by default, Chinese available.*
+**English** · [中文](README_CN.md)
 
-把 Steam 上的 124,146 款游戏画成一座城市。数据来自 [FronkonGames/steam-games-dataset](https://huggingface.co/datasets/FronkonGames/steam-games-dataset)。
+An interactive, hand-drawn city built from 124,146 Steam games. Desktop browsers only; the site is in English by default, with a Chinese option. Data comes from [FronkonGames/steam-games-dataset](https://huggingface.co/datasets/FronkonGames/steam-games-dataset).
 
-![多伦多地图：市中心近景](docs/screenshots/downtown.jpg)
+![Toronto map: a close-up of downtown](docs/screenshots/downtown.jpg)
 
-## 这是什么
+## What it is
 
-网站分两部分：
+The site has three parts:
 
-1. **时间线（开场）**：向下滚动，热气球带你从 1997 年飞到 2026 年，城市一年一年盖起来。
-2. **多伦多地图（探索）**：整座城市变成一张可以转动的多伦多地图，每个街区是一种游戏类型，可以点进去找游戏。
+1. **Timeline (the opening)**: scroll down and a hot-air balloon carries you from 1997 to 2026 while the city is built one year at a time.
+2. **Toronto map (explore and compare)**: the whole city turns into a rotatable map of Toronto, with one neighbourhood per game genre. You can filter, switch lenses, find similar games, and build a reference group to compare games against.
+3. **Data and methods** (`data.html`): charts for the headline numbers, how each number is computed, what this data cannot tell you, and a CSV download for every table.
 
-| 时间线 | 整张地图 | 一个街区 |
+| Timeline | The whole map | One district |
 | --- | --- | --- |
-| ![时间线开场](docs/screenshots/timeline.jpg) | ![整张多伦多地图](docs/screenshots/map.jpg) | ![冒险类所在的老城与东区](docs/screenshots/district.jpg) |
+| ![Timeline opening](docs/screenshots/timeline.jpg) | ![The whole Toronto map](docs/screenshots/map.jpg) | ![Old Town & East End, home of Adventure](docs/screenshots/district.jpg) |
 
-## 怎么读这座城市
+## How to read the city
 
-| 你看到的 | 它代表的 |
+| What you see | What it means |
 | --- | --- |
-| 一扇窗 | 10 款游戏 |
-| 亮灯的窗 | 至少有 10 条评论的游戏 |
-| 金色的窗 | 评论数排前 1% 的游戏（1,241 款，拿走了全部评论的 80%） |
-| 一年的楼群 | 那一年发售的全部游戏 |
-| 2026 年的脚手架 | 按前几个月的发售量推算的全年规模 |
-| 地图上的一个街区 | 一种游戏类型 |
-| 地图上的一栋楼 | 一款或多款游戏：越有名的游戏越靠近中心，独占一栋高楼；边缘的小房子里住着几百款 |
-| 广告牌 | 轮流播放该街区的游戏，越有名出现得越多；点一下会发给你一组游戏供选择 |
+| One window | 10 games |
+| A lit window | Games with at least 10 reviews (review count measures attention, not player count) |
+| A ring at a building's base | The building holds games that match the current filter or lens; the number on the ring is how many match |
+| A gold window | Games in the top 1% by review count (1,241 games that together hold 80% of all reviews) |
+| A cluster of buildings for one year | Every game released that year |
+| Scaffolding in 2026 | Full-year size projected from the first months' releases |
+| A district on the map | One game genre |
+| A building on the map | One or more games: the better known a game is, the closer it sits to the centre and the more likely it gets a tower of its own; small houses at the edge hold hundreds each |
+| A billboard | Cycles through the district's games, better-known ones more often; click it to get a handful of games to pick from |
 
-街区和类型的对应：
+Genres and districts:
 
-| 类型 | 街区 |
+| Genre | District |
 | --- | --- |
-| 动作 Action | 娱乐区 Entertainment District |
-| 策略 Strategy | 金融区 Financial District |
-| 角色扮演 RPG | 大学区 University & Annex |
-| 休闲 Casual | 肯辛顿 Kensington & West End |
-| 冒险 Adventure | 老城 Old Town & East End |
-| 模拟 Simulation | 港口区 Port Lands |
-| 体育 Sports | 展览广场 Exhibition Place |
-| 竞速 Racing | 湖滨西 Lake Shore West |
-| 其他 Other | 多伦多群岛 Toronto Islands |
+| Action | Entertainment District |
+| Strategy | Financial District |
+| RPG | University & Annex |
+| Casual | Kensington & West End |
+| Adventure | Old Town & East End |
+| Simulation | Port Lands |
+| Sports | Exhibition Place |
+| Racing | Lake Shore West |
+| Other | Toronto Islands |
 
-## 运行
+## Running it
 
-不需要安装任何东西，只要有 Python：
+Nothing to install; you only need Python:
 
 ```bash
 python -m http.server 8765 --directory site
 ```
 
-macOS 和 Linux 上把 `python` 换成 `python3`。然后用桌面浏览器打开 <http://localhost:8765>。
+On macOS and Linux, use `python3` instead of `python`. Then open <http://localhost:8765> in a desktop browser.
 
-改了代码却看不到变化时，按 Ctrl+Shift+R 强制刷新。
+If you changed the code and don't see the change, force-reload with Ctrl+Shift+R.
 
-## 怎么操作
+## Controls
 
-- **时间线**：滚动鼠标前进；右上角切换 EN / 中文；可以搜索一款游戏找到它的那扇窗；可以只看金色的 1%。
-- **进入地图**：滚到全景后点 “走进街区”。
-- **地图**：拖动平移，滚轮缩放，`Q` / `E` 或圆形按钮转动视角（每次转 90°，共四个朝向）；点街区、广告牌或楼房查看里面的游戏，点游戏打开详情卡片。
+- **Timeline**: scroll to move forward; toggle EN / 中文 at the top right; search for a game to find its window; or show only the gold 1%.
+- **Entering the map**: scroll to the panorama and click "Walk into the districts", or click "Go to the map" at the top right at any time.
+- **Map**: drag to pan, scroll to zoom, `Q` / `E` or the round buttons to rotate (90° per step, four orientations). Click a district, billboard or building to see the games inside; click a game to open its detail card.
+- **Lenses**: three buttons along the top. "Attention" is the city as is; "Well rated" rings buildings that hold games with well-supported positive reviews; "Hidden gems" rings well-reviewed games that have few reviews. Buildings never move, they only get ringed.
+- **Filters**: price, release year, play modes, languages, platforms, and tags (up to three). With a filter on, every building and district shows "N of M match".
+- **Billboards**: three ways to draw games — "Best known", "Hidden gems" and "Anything" — all of which respect the current filter.
+- **Game card**: description, developer, tags (click a tag to add it to the filter), where the game stands among similar games, plus "Find similar", "Add to compare", "Show on map" and "Compare with games like it".
+- **Comparison**: the reference group is whatever games the current filter selects. The panel shows six numbers for the group, a price-vs-reviews scatter plot, and the percentile of each game you picked within the group.
+- **Copy link**: the filter, lens, current district, open card and picked games are all stored in the URL, so a link can be shared as is.
 
-## 目录
+## Layout
 
 ```
-site/            网站本体（纯静态，没有构建步骤，没有第三方库）
-  index.html     入口
-  js/city.js       第一部分：时间线
-  js/districts.js  第二部分：多伦多地图
-  js/toronto.js    多伦多的地理：湖岸、河、道路、地标位置、街区
-  js/models.js     代码绘制的建筑组件（36 个地标、13 类普通建筑），现在是后备和灰模参考
-  js/sprites.js    加载手绘素材，替换上面的组件
-  js/draw.js       两部分共用的手绘函数和中英文文案
-  data/            预处理好的数据
-  sprites/         地图用的手绘素材（由 scripts/artkit_sprites.py 生成）
-  models.html      所有建筑组件的总览页
-  wall.html        早期的封面墙版本，留作参考
-scripts/         数据处理和素材包脚本
-artkit/          手绘素材包：给 ChatGPT 的提示词、参考图、接入记录
-output/          ChatGPT 画好的原图（不在仓库里，从 Releases 下载）
-docs/screenshots/  本页用的效果图
+site/            The site itself (fully static: no build step, no third-party libraries)
+  index.html     Entry point
+  data.html      Data and methods page
+  js/city.js       Part 1: the timeline
+  js/districts.js  Part 2: the Toronto map
+  js/toronto.js    Toronto geography: shoreline, river, roads, landmark positions, districts
+  js/models.js     Code-drawn building components (36 landmarks, 13 kinds of ordinary building), now a fallback and the grey-box reference
+  js/sprites.js    Loads the hand-drawn art and swaps it in for the components above
+  js/draw.js       Hand-drawn drawing helpers and the English/Chinese strings shared by both parts
+  js/lens.js       Filters, lenses, reference-group statistics, similar games (pure computation, shared by the map and the data page)
+  js/explore.js    The map's top toolbar: search, lenses, filters, share link
+  js/datapage.js   Charts and tables for the data and methods page
+  data/            Preprocessed data
+  sprites/         Hand-drawn art for the map (generated by scripts/artkit_sprites.py)
+  models.html      Overview page of every building component
+  wall.html        An early cover-wall version, kept for reference
+scripts/         Data processing and art-kit scripts
+artkit/          Hand-drawn art kit: ChatGPT prompts, reference images, integration notes
+output/          The original images ChatGPT drew (not in the repo; download from Releases)
+docs/screenshots/  Screenshots used in this README
 ```
 
-## 数据文件
+## Data files
 
-| 文件 | 内容 |
+| File | Contents |
 | --- | --- |
-| `site/data/cols.bin` + `meta.json` | 每款游戏的数值列：发售时间、评论数、价格、好评率、类型、封面主色等 |
-| `site/data/names.json` | 游戏名和封面地址 |
-| `site/data/city.json` | 每年的统计和 2026 年的推算 |
-| `site/data/diorama.json` | 每个类型最有名的游戏 |
-| `site/data/lod*.webp` | 封面缩略图拼图（只有 `wall.html` 用） |
+| `site/data/cols.bin` + `meta.json` | Numeric columns per game: release date, review count, list price, positive-review share, genre, cover colour, and so on |
+| `site/data/ext.bin` + `ext.json` | Columns for filtering and comparison: top 8 tags, all genres, platforms and play modes, languages, owner ranges, and so on, plus the tag table and collection dates |
+| `site/data/detail/000.json` … | Description, developer and publisher per game, 512 games per file, loaded only when a card opens (about 27 MB in all) |
+| `site/data/names.json` | Game names and cover URLs |
+| `site/data/city.json` | Per-year statistics and the 2026 projection |
+| `site/data/diorama.json` | The best-known games in each genre |
+| `site/data/lod*.webp` | Cover thumbnail atlases (used only by `wall.html`) |
 
-封面大图直接从 Steam 的 CDN 加载，所以看封面需要联网。
+Full-size covers load straight from Steam's CDN, so seeing covers needs an internet connection.
 
-## 重新生成数据
+## Rebuilding the data
 
-数据已经在仓库里，一般不需要重做。要重做的话：
+The data is already in the repo, so you normally don't need to rebuild it. If you do:
 
 ```bash
 pip install pandas pyarrow pillow numpy requests
@@ -110,6 +124,12 @@ mkdir -p data_raw work
 ```bash
 curl -L -o data_raw/games.parquet https://huggingface.co/datasets/FronkonGames/steam-games-dataset/resolve/main/data/train-00000-of-00001.parquet
 ```
+
+```bash
+curl -L -o data_raw/games.csv https://huggingface.co/datasets/FronkonGames/steam-games-dataset/resolve/main/games.csv
+```
+
+The parquet file's tag column is empty and it has no discount percentage; both exist only in `games.csv` (401 MB), so download both files and keep them in the same directory.
 
 ```bash
 python scripts/fetch_thumbs.py data_raw/games.parquet work
@@ -127,31 +147,42 @@ python scripts/build_city.py data_raw/games.parquet site/data/city.json
 python scripts/build_diorama.py data_raw/games.parquet site/data/diorama.json
 ```
 
-`fetch_thumbs.py` 会下载全部游戏封面，大约需要 6 分钟。
+```bash
+python scripts/build_extra.py data_raw/games.parquet data_raw/games.csv site/data
+```
 
-## 手绘素材包
+`fetch_thumbs.py` downloads every game's cover and takes about 6 minutes. If you only want to refresh the filter columns and game details, run just the last command, `build_extra.py`; it doesn't need the covers.
 
-地图上的建筑、船和树用的是 ChatGPT 生成的手绘图：每个组件一张图，图里是同一栋建筑的四个朝向。64 个组件都已接入；没有手绘图的组件会自动退回代码绘制的版本。
+On Windows, run these scripts with `-X utf8` (for example `python -X utf8 scripts/build_city.py …`), otherwise printing game names that contain ™ or ® to the console raises an encoding error.
 
-- 操作说明和全部提示词在 [`artkit/PROMPTS.md`](artkit/PROMPTS.md)。
-- `artkit/batch-01` 到 `batch-08` 是 64 个组件的灰模参考图，每批 8 张。
-- ChatGPT 画好的原图放在 `output/batch-01` 到 `batch-08`，文件名是 `组件名.png`。原图共 56 MB，不在仓库里，需要时从 [Releases 下载 `artkit-output.zip`](https://github.com/summer2048/steam-city-viz/releases/download/artkit-raw-v1/artkit-output.zip)，解压到项目根目录。只运行网站不需要它，`site/sprites/` 里已经有处理好的素材。
-- 接入方式、取舍和开发记录在 [`artkit/INTEGRATION.md`](artkit/INTEGRATION.md)。
+## Hand-drawn art kit
 
-换了或重画了原图之后，重新生成地图用的素材（需要 `pillow` 和 `numpy`，大约三分钟）：
+The buildings, boats and trees on the map are hand-drawn images generated with ChatGPT: one image per component, showing the same building from four sides. All 64 components are in use; any component without hand-drawn art falls back to its code-drawn version.
+
+- Instructions and every prompt are in [`artkit/PROMPTS.md`](artkit/PROMPTS.md).
+- `artkit/batch-01` to `batch-08` hold the grey-box reference images for the 64 components, 8 per batch.
+- The images ChatGPT drew go in `output/batch-01` to `batch-08`, named `<component>.png`. They total 56 MB and aren't in the repo; if you need them, [download `artkit-output.zip` from Releases](https://github.com/summer2048/steam-city-viz/releases/download/artkit-raw-v1/artkit-output.zip) and unzip it at the project root. You don't need them to run the site: the processed art is already in `site/sprites/`.
+- How the art is wired in, the trade-offs, and development notes are in [`artkit/INTEGRATION.md`](artkit/INTEGRATION.md).
+
+After replacing or redrawing an original image, regenerate the map art (needs `pillow` and `numpy`, takes about three minutes):
 
 ```bash
 python scripts/artkit_sprites.py
 ```
 
-打开 <http://localhost:8765/models.html> 可以看到全部手绘素材。在地址后面加 `?noart`（例如 `http://localhost:8765/?noart#map`）可以切回代码绘制的版本做对比；`#map` 会跳过时间线直接进入地图。
+Open <http://localhost:8765/models.html> to see all the hand-drawn art. Add `?noart` to the URL (for example `http://localhost:8765/?noart#map`) to switch back to the code-drawn version for comparison; `#map` skips the timeline and goes straight to the map.
 
-## 统计口径
+## Definitions
 
-- **类型**：一款游戏有多个类型时，归入其中最少见的那个主类型（竞速 < 体育 < 角色扮演 < 策略 < 模拟 < 冒险 < 动作 < 休闲），都不属于则归 “其他”。
-- **评论数**：好评数加差评数，用来衡量一款游戏有多少人关注。
-- 81 款游戏没有封面地址，用深灰色占位。
+- **Genre**: when a game has several genres, it goes into the rarest of its main genres (Racing < Sports < RPG < Strategy < Simulation < Adventure < Action < Casual); games in none of these go to "Other".
+- **Review count**: positive plus negative reviews, used as a measure of how much attention a game gets. It is neither sales nor player count.
+- **Collection dates**: the dataset doesn't state them; both dates are read from the data itself and recorded in `scripts/snapshot.py`. Store data runs to 2026-01-31; review counts, owners and playtime were only collected up to around 2025-05-31, so the 17,062 games released after that show 0 reviews. Every review-based statistic on the map and data page excludes these games. The timeline still draws the raw data, so 2025 and 2026 look darker than they really are; the closing note says so.
+- **Price**: the dataset records the discounted price on the collection day (a third of games were on sale that day). `scripts/prices.py` recovers the list price from the discount percentage, and the whole site uses list prices.
+- **Tags**: voted by players. Only 67% of games have tags, and newer games are more likely to lack them. Tagged games already get more attention, so numbers filtered by tag are only fit for comparing tags with each other.
+- **Well-supported acclaim**: at least 50 reviews, and a 95% Wilson lower bound on the positive-review share of at least 80%. **Hidden gem**: well-supported acclaim with no more than 1,000 reviews (the cap can be changed in the filters).
+- **Adults-only games**: the 4,598 games rated 18+ or carrying the matching tags are hidden on the map by default and can be shown from the filters; the data page includes them.
+- 81 games have no cover URL and use a dark grey placeholder.
 
-## 说明
+## Notes
 
-非官方作品。游戏封面版权归各发行商所有。
+Unofficial project. Game covers are copyright of their respective publishers.
