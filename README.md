@@ -4,6 +4,8 @@
 
 An interactive, hand-drawn city built from 124,146 Steam games. Desktop browsers only; the site is in English by default, with a Chinese option. Data comes from [FronkonGames/steam-games-dataset](https://huggingface.co/datasets/FronkonGames/steam-games-dataset).
 
+**Live site: <https://summer2048.github.io/steam-city-viz/>** (open it in a desktop browser)
+
 ![Toronto map: a close-up of downtown](docs/screenshots/downtown.jpg)
 
 ## What it is
@@ -48,7 +50,7 @@ Genres and districts:
 
 ## Running it
 
-Nothing to install; you only need Python:
+The easiest way is the [live site](https://summer2048.github.io/steam-city-viz/). To run it locally, there is nothing to install; you only need Python:
 
 ```bash
 python scripts/serve.py
