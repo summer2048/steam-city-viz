@@ -4,6 +4,8 @@ import { $, fmt, clamp, lerp, smooth, rng, rline, INK, PAPER_C, makePaper, makeC
 import { renderSprite, generic, LANDMARKS, treeSprite, SINP, COSP, SP, SS, ANG, shade } from './models.js?v=20261113b';
 import { loadArt, viewOf, TH0, TURN } from './sprites.js?v=20261113b';
 import { toGrid, BOUNDS, SHORE, ISLAND, SPIT, ONTARIO_PLACE, DON, HUMBER, PARKS, ROADS, RUNWAY, LANDMARKS_AT, DISTRICTS } from './toronto.js?v=20261113b';
+import { loadExt, createLens } from './lens.js?v=20261114a';
+import { x, esc, statsHtml, chipsHtml, clearFilter, createBar, money } from './explore.js?v=20261114a';
 
 const T = {
   en: {
@@ -112,6 +114,8 @@ function paintMap(dist) {
 export function createDistricts({ cv, g, openCard, closeCard, getMouse, onExit }) {
   let ready = false, loading = null, active = false, fade = 0, cam = null, tgt = null, bal = null, big = null, namesReady = false, paper, clouds, map;
   let dist = [], order = [], items = [], boards = [], view = { type: 'city' }, hover = null, hoverD = -1, drag = null, moved = false, sortedTh = 99, pools = null;
+  let lens = null, bar = null, rank = null, idxOf = null, glow = false, ringPass = false, deal = 'pop', cityIds = null, pending = null, cardCur = -1, plot = null, plotTip = null;
+  const pins = [], statCache = new Map(), peerCache = new Map(), shards = new Map(), extra = $('#card-extra'), LENS_COL = { att: '#1f6f8b', rating: '#2f7d4f', gem: '#b0447a' };
   const cache = new Map(), puffs = [], root = $('#part2'), guide = $('#guide'), tip = $('#tip'), t = () => T[lang], dn = (d) => t().names[d.key];
   let budget = 0, art = null, artView = 0; // art: the hand-painted sprites (sprites.js); artView: which of their four views faces the camera
   function sprite(it, bucket) { // cached per view angle; new ones are drawn a few per frame so turning never stalls
@@ -123,14 +127,16 @@ export function createDistricts({ cv, g, openCard, closeCard, getMouse, onExit }
   }
 
   async function load() {
-    const [meta, buf, dio, kit] = await Promise.all([fetch('data/meta.json').then((r) => r.json()), fetch('data/cols.bin').then((r) => r.arrayBuffer()), fetch('data/diorama.json').then((r) => r.json()), new URLSearchParams(location.search).has('noart') ? null : loadArt()]);
+    const [meta, buf, dio, kit, ext] = await Promise.all([fetch('data/meta.json').then((r) => r.json()), fetch('data/cols.bin').then((r) => r.arrayBuffer()), fetch('data/diorama.json').then((r) => r.json()), new URLSearchParams(location.search).has('noart') ? null : loadArt(), loadExt()]);
     art = kit;
     const TY = { float32: Float32Array, uint32: Uint32Array, uint16: Uint16Array, int16: Int16Array, uint8: Uint8Array }, d = {};
     for (const c of meta.columns) d[c.name] = new TY[c.type](buf, c.offset, c.length);
     const by = GENRE_IDX.map(() => []); for (let i = 0; i < meta.n; i++) by[d.genre[i]].push(i);
     for (const a of by) a.sort((x, y) => d.rev[y] - d.rev[x] || x - y);
     big = { d, by, names: null, hdr: {}, n: meta.n };
-    fetch('data/names.json').then((r) => r.json()).then((nm) => { big.names = nm.names; big.hdr = nm.hdr; namesReady = true; if (active) render(); });
+    lens = createLens(d, ext); rank = new Uint32Array(meta.n); for (const a of by) a.forEach((i, k) => { rank[i] = k; });
+    idxOf = new Map(); for (let i = 0; i < meta.n; i++) idxOf.set(d.appid[i], i);
+    fetch('data/names.json').then((r) => r.json()).then((nm) => { big.names = nm.names; big.hdr = nm.hdr; namesReady = true; fillBoards(); if (active) render(); if (pending) { const p = pending; pending = null; p(); } });
     pools = Object.fromEntries(dio.districts.map((x) => [x.key, x]));
     // districts
     dist = Object.entries(DISTRICTS).map(([key, def], di) => ({ key, di, ...def, cores: def.cores.map(([la, lo, pull]) => [...toGrid([la, lo]), pull]), ids: by[GENRE_IDX.indexOf(key)], pool: pools[key].pool, count: pools[key].count, lit: pools[key].lit, gold: pools[key].gold }));
@@ -139,7 +145,7 @@ export function createDistricts({ cv, g, openCard, closeCard, getMouse, onExit }
     // landmarks
     const lms = LANDMARKS_AT.map(([model, ll, scale, dk, en, zh], k) => { const [u, v] = toGrid(ll); return { kind: 'lm', u, v, key: 'lm:' + model, parts: LANDMARKS[model], art: art && art.landmark(model), scale: scale * BK, seed: 40 + k, lit: 0.7, d: dist.find((x) => x.key === dk), name: { en, zh } }; });
     // billboards: one per district beside its main core, and one for the whole city at Yonge–Dundas Square
-    const mkBoard = (u, v, d, pool) => { const w = pool.map((c) => Math.sqrt(c.rev + 1)); return { kind: 'board', u, v, d, pool, w, sum: w.reduce((a, b) => a + b, 0), cur: 0, prev: 0, t0: -boards.length * 0.7, imgs: pool.map(() => null) }; };
+    const mkBoard = (u, v, d, pool) => setPool({ kind: 'board', u, v, d, base: pool, t0: -boards.length * 0.7 }, pool, true);
     for (const d of dist) { boards.push(d.board = mkBoard(d.cores[0][0] + 230, d.cores[0][1] - 260, d, d.pool)); }
     { const all = dist.flatMap((d) => d.pool).sort((a, b) => b.rev - a.rev).slice(0, 80), [u, v] = toGrid([43.6561, -79.3802]); boards.push(mkBoard(u, v, null, all)); }
     // lots: a jittered street-grid of candidates, kept away from water, parks, rivers, highways and landmarks
@@ -162,13 +168,13 @@ export function createDistricts({ cv, g, openCard, closeCard, getMouse, onExit }
       keep = keep.slice(0, want); const L = keep.length, n = x.ids.length, rev = d.rev;
       let litC = 0, goldC = 0; for (const i of x.ids) { if (rev[i] >= 10) litC++; if (d.tier[i] === 2) goldC++; }
       const b = [0]; for (let k = 1; k <= L; k++) b.push(Math.max(b[k - 1] + 1, k === L ? n : Math.round(n * (k / L) ** 3)));
-      x.lots = L; x.solo = 0; x.last = 0;
+      x.lots = L; x.solo = 0; x.last = 0; x.houses = [];
       keep.forEach((q, k) => {
         const s0 = b[k], cnt = b[k + 1] - s0, maxRev = rev[x.ids[s0]], floors = floorsOf(maxRev), cls = floors <= 3 ? 0 : floors <= 6 ? 1 : floors <= 10 ? 2 : 3, fam = x.style[cls];
         const cap = { house: 3, bungalow: 2, cottage: 2, shed: 2, shop: 5, pavilion: 5, gothic: 6, loft: 7, silo: 8 }[fam] || 99, fl = Math.min(floors, cap), lit = Math.max(0, Math.min(b[k + 1], litC) - s0) / cnt, gold = Math.max(0, Math.min(b[k + 1], goldC) - s0);
         const lv = lit < 0.2 ? 0 : lit < 0.7 ? 1 : 2, vr = Math.floor(q.h * 97) % 4, bld = { d: x, start: s0, n: cnt, maxRev, minRev: rev[x.ids[b[k + 1] - 1]], lit, gold, floors, top: s0 < x.pool.length ? x.pool[s0].name : null };
         if (cnt === 1) x.solo++; x.last = Math.max(x.last, cnt);
-        items.push({ kind: 'b', u: q.p[0], v: q.p[1], b: bld, key: `${fam}|${fl}|${vr}|${lv}`, parts: () => generic(fam, fl, vr), art: art && art.generic(fam, fl, vr, lv), scale: 0.95, seed: 11 + fl * 7 + vr, lit: [0.08, 0.45, 0.85][lv] });
+        const it = { kind: 'b', u: q.p[0], v: q.p[1], b: bld, key: `${fam}|${fl}|${vr}|${lv}`, parts: () => generic(fam, fl, vr), art: art && art.generic(fam, fl, vr, lv), scale: 0.95, seed: 11 + fl * 7 + vr, lit: [0.08, 0.45, 0.85][lv] }; bld.it = it; x.houses.push(bld); items.push(it);
       });
     }
     // trees and boats for company
@@ -180,70 +186,213 @@ export function createDistricts({ cv, g, openCard, closeCard, getMouse, onExit }
     items.push(...lms, ...boards);
     order = [...dist].sort((a, b) => b.count - a.count);
     for (const x of dist) { const ds = items.filter((it) => it.kind === 'b' && it.b.d === x).map((it) => Math.hypot(it.u - x.cores[0][0], it.v - x.cores[0][1])).sort((a, b) => a - b); x.reach = Math.max(900, ds[Math.floor(ds.length * 0.55)] || 0); }
+    recount();
+    bar = createBar({ lens, getNames: () => big.names, getRev: () => big.d.rev, onChange: refilter, onGame: (i) => showGame(i, true), onCompare: () => go({ type: 'compare' }, true), pinCount: () => pins.length });
     ready = true;
   }
+  const setPool = (bd, pool, weighted) => { const w = pool.map((c) => (weighted ? Math.sqrt(c.rev + 1) : 1)); return Object.assign(bd, { pool, w, sum: w.reduce((a, b) => a + b, 0), cur: 0, prev: 0, imgs: pool.map(() => null) }); };
   const pick = (bd) => { let r = Math.random() * bd.sum; for (let k = 0; k < bd.w.length; k++) { r -= bd.w[k]; if (r <= 0) return k; } return 0; };
   const boardImg = (bd, k) => bd.imgs[k] || (bd.imgs[k] = Object.assign(new Image(), { src: bd.pool[k].img }));
-  function hand(bd) { const got = [bd.cur]; let guard = 0; while (got.length < 8 && guard++ < 400) { const k = pick(bd); if (!got.includes(k)) got.push(k); } return got.map((k) => bd.pool[k]); }
+  function hand(bd) { if (!bd.pool.length) return []; const got = [bd.cur]; let guard = 0; while (got.length < Math.min(8, bd.pool.length) && guard++ < 400) { const k = pick(bd); if (!got.includes(k)) got.push(k); } return got.map((k) => bd.pool[k]); }
   const CDN = 'https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/';
-  const gameCard = (i) => { const d = big.d, h = big.hdr[i]; return { name: big.names[i], img: h ? (h.startsWith('http') ? h : CDN + h) : `${CDN}${d.appid[i]}/header.jpg`, year: Math.floor(d.yearf[i]), rev: d.rev[i], pos: d.pos[i], price: d.price[i] / 100, appid: d.appid[i] }; };
+  const gameCard = (i) => { const d = big.d, h = big.hdr[i]; return { i, name: big.names[i], img: h ? (h.startsWith('http') ? h : CDN + h) : `${CDN}${d.appid[i]}/header.jpg`, year: Math.floor(d.yearf[i]), rev: d.rev[i], pos: d.pos[i], price: d.price[i] / 100, appid: d.appid[i] }; };
+  const withIndex = (c) => (c.i === undefined && idxOf.has(c.appid) ? { ...c, i: idxOf.get(c.appid) } : c); // billboard cards from diorama.json carry no index
   const topName = (b) => b.top || (namesReady ? big.names[b.d.ids[b.start]] : null);
+  const boardOf = (dd) => (dd ? dd.board : boards[boards.length - 1]);
 
-  // ---------------------------------------------------------- side panel
-  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  // ---------------------------------------------------------- filters, lenses, deals
+  // Buildings never move. A filter or lens only decides which ones are ringed, and every count says "h of n".
+  function recount() { // per building: m games pass the filters, h of those are picked out by the lens
+    for (const dd of dist) { dd.m = 0; dd.h = 0; for (const b of dd.houses) { let m = 0, h = 0; for (let k = b.start; k < b.start + b.n; k++) { const i = dd.ids[k]; if (lens.mask[i]) { m++; if (lens.hit(i)) h++; } } b.m = m; b.h = h; dd.m += m; dd.h += h; } }
+    glow = lens.highlighting(); statCache.clear(); peerCache.clear();
+  }
+  function groupStats(dd) { // figures for the games that pass the filters, in one district or in the whole city
+    const k = dd ? dd.key : '*'; let s = statCache.get(k);
+    if (!s) { const ids = dd ? dd.ids.filter((i) => lens.mask[i]) : lens.matched(); s = lens.stats(ids); s.ids = ids; statCache.set(k, s); }
+    return s;
+  }
+  // A billboard's pool under the current deal: the best known, hidden gems, or anything at all. Filters always apply.
+  function poolIds(dd) {
+    if (!dd && !cityIds) cityIds = Array.from({ length: big.n }, (_, i) => i).sort((a, b) => big.d.rev[b] - big.d.rev[a] || a - b);
+    const out = [], cap = dd ? 60 : 80;
+    for (const i of dd ? dd.ids : cityIds) { if (!lens.mask[i] || (deal === 'gem' && !lens.gem(i))) continue; out.push(i); if (deal === 'pop' && out.length === cap) break; }
+    if (deal !== 'pop') for (let k = 0, m = Math.min(cap, out.length); k < m; k++) { const j = k + Math.floor(Math.random() * (out.length - k)); [out[k], out[j]] = [out[j], out[k]]; }
+    return out.slice(0, cap);
+  }
+  const fillBoard = (bd) => setPool(bd, (deal === 'pop' && !lens.active()) || !namesReady ? bd.base : poolIds(bd.d).map(gameCard), deal === 'pop');
+  const fillBoards = () => { if (ready) boards.forEach(fillBoard); };
+  function refilter() { recount(); fillBoards(); if (view.type === 'tray') view.cards = hand(boardOf(view.d)); render(); if (cardCur >= 0) cardExtra({ i: cardCur }); sync(); }
+  const houseOf = (i) => { const dd = dist.find((q) => q.key === GENRE_IDX[big.d.genre[i]]), r = rank[i]; return dd.houses.find((b) => r >= b.start && r < b.start + b.n); };
+  function locate(i) { // walk to the building game i lives in, and mark its line in the residents' list
+    const b = houseOf(i); if (!b) return; const pos = rank[i] - b.start;
+    go({ type: 'building', b, mark: i, all: !glow || !lens.hit(i), limit: Math.max(200, pos + 40) }, true, true); tgt = { f: [b.it.u, b.it.v], z: Math.max(tgt.z, 0.2), th: tgt.th };
+    const m = $('#marked'); if (m) m.scrollIntoView({ block: 'center' });
+  }
+  function showGame(i, loc) { if (!namesReady) { pending = () => showGame(i, loc); return; } if (loc) locate(i); openCard(gameCard(i)); }
+  const detail = (i) => { const k = i >> 9; if (!shards.has(k)) shards.set(k, fetch(`data/detail/${String(k).padStart(3, '0')}.json`).then((r) => r.json())); return shards.get(k).then((a) => a[i & 511]); };
+  // the group a game is measured against: the current filters if any are set, otherwise its genre and neighbouring years
+  function groupFor(i) {
+    if (lens.active()) return { st: groupStats(null), label: x().groupLabel };
+    const p = lens.peers(i), k = p.genre + '|' + p.y0; let st = peerCache.get(k); if (!st) { st = lens.stats(p.ids); peerCache.set(k, st); }
+    return { st, label: x().peersLabel(t().names[GENRE_IDX[p.genre]], p.y0, p.y1) };
+  }
+  const standing = (i) => { const grp = groupFor(i), sd = lens.standing(i, grp.st), r = (v) => (v === null ? null : Math.round(v * 100)); return { grp, rev: r(sd.rev), pos: r(sd.pos), price: r(sd.price) }; };
+
+  // ---------------------------------------------------------- the game card's second half (the first half is in city.js)
+  function cardExtra(c) {
+    if (!ready || !active || c.i === undefined) { extra.innerHTML = ''; cardCur = -1; return; }
+    const i = c.i, s = x(), e = lens.ext, f = e.d.feat[i], FB = lens.FB, tags = lens.tagsOf(i), sd = standing(i), lines = [], lb = (n) => (e.d.lang[i] & (2 ** e.langs.indexOf(n))) !== 0;
+    if (sd.rev !== null) lines.push(s.standRev(sd.rev)); if (sd.pos !== null) lines.push(s.standPos(sd.pos)); if (sd.price !== null) lines.push(s.standPrice(sd.price));
+    const plats = [f & FB.windows ? 'Windows' : '', f & FB.mac ? 'macOS' : '', f & FB.linux ? 'Linux' : ''].filter(Boolean).join(' / '), zh = lb('Simplified Chinese') || lb('Traditional Chinese');
+    cardCur = i;
+    extra.innerHTML = `<p class="desc"></p><p class="by"></p>
+      ${tags.length ? `<div class="chips">${tags.map((tg) => `<button class="chip${lens.F.tags.includes(tg) ? ' set' : ''}" data-tag="${tg}">${esc(e.tags[tg])}</button>`).join('')}</div>` : ''}
+      <p class="facts">${[plats, s.langs(e.d.nlang[i]), zh ? s.zh : s.noZh].filter(Boolean).join(' · ')}</p>
+      ${lens.fresh(i) ? '' : `<p class="facts warn">${s.cutoffNote}</p>`}
+      <div class="stand"><h4>${s.standHead(sd.grp.label, fmt(sd.grp.st.n))}</h4><ul>${lines.map((l) => `<li>${l}</li>`).join('')}</ul></div>
+      <div class="acts">${tags.length ? `<button data-act="similar">${s.similar}</button>` : ''}<button data-act="pin">${pins.includes(i) ? s.unpin : s.pin}</button><button data-act="locate">${s.locate}</button>${tags.length ? `<button data-act="group">${s.asGroup}</button><a class="act" href="data.html#${nicheQuery(i)}">${s.inDash}</a>` : ''}</div>`;
+    detail(i).then(([desc, devs, pubs]) => {
+      if (cardCur !== i) return; extra.querySelector('.desc').textContent = desc;
+      extra.querySelector('.by').textContent = [devs.length ? `${s.by} ${devs.join(', ')}` : '', pubs && pubs.length ? `${s.published} ${pubs.join(', ')}` : ''].filter(Boolean).join(' · ');
+    }).catch(() => {});
+    sync();
+  }
+  // a game's niche: its two rarest tags among the five most voted
+  const nicheTags = (i) => lens.tagsOf(i).slice(0, 5).sort((p, q) => lens.ext.tagCounts[p] - lens.ext.tagCounts[q]).slice(0, 2);
+  const nicheQuery = (i) => `tags=${nicheTags(i).map((tg) => encodeURIComponent(lens.ext.tags[tg])).join(',')}&pins=${big.d.appid[i]}`;
+  function togglePin(i) { const k = pins.indexOf(i); if (k >= 0) pins.splice(k, 1); else { if (pins.length >= 6) pins.shift(); pins.push(i); } bar.relang(); }
+  extra.addEventListener('click', (ev) => {
+    const el = ev.target.closest('button'), i = cardCur, F = lens.F; if (!el || i < 0) return;
+    if (el.dataset.tag) { const tg = +el.dataset.tag, k = F.tags.indexOf(tg); if (k >= 0) F.tags.splice(k, 1); else { if (F.tags.length >= 3) F.tags.shift(); F.tags.push(tg); } lens.recompute(); bar.relang(); return refilter(); }
+    const a = el.dataset.act, name = big.names[i];
+    if (a === 'similar') go({ type: 'list', title: x().similarHead(name), note: x().similarNote, cards: lens.similar(i).map((q) => gameCard(q.i)), back: view }, true, true);
+    else if (a === 'locate') locate(i);
+    else if (a === 'pin') { togglePin(i); cardExtra({ i }); if (view.type === 'compare') render(); }
+    else if (a === 'group') { // its two rarest tags among the five most voted, released within two years of it
+      const y = Math.floor(big.d.yearf[i]);
+      F.tags = nicheTags(i); F.genre = -1; F.y0 = y - 2; F.y1 = Math.min(2026, y + 2); F.price = -1; F.lang = -1; F.plat = ''; F.play = '';
+      lens.recompute(); if (lens.matched().length < 30 && F.tags.length > 1) { F.tags = [F.tags[1]]; lens.recompute(); }
+      if (!pins.includes(i)) togglePin(i); bar.relang(); recount(); fillBoards(); go({ type: 'compare' }, true, true); cardExtra({ i });
+    }
+  });
+  $('#card-close').addEventListener('click', () => { cardCur = -1; sync(); });
+
+  // ---------------------------------------------------------- the link: filters, lens, place, pinned games, open card
+  function sync() {
+    if (!active || !ready) return; const q = lens.toQuery(), dd = viewD();
+    if (deal !== 'pop') q.push('deal=' + deal); if (dd) q.push('d=' + dd.key); if (view.type === 'compare') q.push('view=compare');
+    if (pins.length) q.push('pins=' + pins.map((i) => big.d.appid[i]).join(',')); if (cardCur >= 0) q.push('g=' + big.d.appid[cardCur]);
+    history.replaceState(null, '', location.pathname + location.search + '#map' + (q.length ? '?' + q.join('&') : ''));
+  }
+  function restore() {
+    const p = new URLSearchParams(location.hash.split('?')[1] || ''); lens.fromQuery(p); deal = ['gem', 'rand'].includes(p.get('deal')) ? p.get('deal') : 'pop';
+    pins.length = 0; for (const a of (p.get('pins') || '').split(',')) { const i = idxOf.get(+a); if (i !== undefined && pins.length < 6) pins.push(i); }
+    recount(); fillBoards(); const dd = dist.find((q) => q.key === p.get('d')), g = idxOf.get(+p.get('g'));
+    if (p.get('view') === 'compare') go({ type: 'compare' }, true); else if (dd) go({ type: 'district', d: dd });
+    if (g !== undefined) showGame(g, !dd && p.get('view') !== 'compare');
+    render();
+  }
+
+  // ---------------------------------------------------------- side panel  // ---------------------------------------------------------- side panel
   const pct = (a, n) => Math.round((100 * a) / Math.max(1, n)), hood = (d) => d.hood[lang === 'zh' ? 1 : 0];
+  function groupBlock(dd) { // what the filters and the lens have picked out, with the definition of the lens spelled out
+    if (!glow) return ''; const s = x(), F = lens.F, st = groupStats(dd), h = dd ? dd.h : dist.reduce((a, q) => a + q.h, 0);
+    const head = dd ? s.groupIn(fmt(dd.m), fmt(dd.count)) : lens.active() ? s.group(fmt(st.n)) : `${s.all} · ${fmt(st.n)}`;
+    return `<section class="group"><h3>${head}${F.lens !== 'att' ? `<em>${s.lensIn(fmt(h), s.lens[F.lens])}</em>` : ''}</h3>${chipsHtml(lens)}${F.lens !== 'att' ? `<p class="note lensnote">${F.lens === 'gem' ? s.lensNote.gem(F.gemCap) : s.lensNote.rating}</p>` : ''}${statsHtml(st, lens.F.tags.length > 0)}</section>`;
+  }
+  const dealSeg = () => `<div class="seg" role="group">${['pop', 'gem', 'rand'].map((k) => `<button data-deal="${k}"${deal === k ? ' class="on"' : ''}>${x().deal[k]}</button>`).join('')}</div>`;
+  const posters = (cards) => `<div class="posters two">${cards.map((c, k) => `<button class="poster" data-card="${k}"><img src="${esc(c.img)}" alt="" loading="lazy"><b>${esc(c.name)}</b><span>${c.rev >= 10 ? c.pos + '% · ' : ''}${t().reviews(fmt(c.rev))}</span></button>`).join('')}</div>`;
   function render() {
-    if (!ready) return; const s = t(); let h = '';
+    if (!ready) return; const s = t(), X = x(); let h = ''; plot = null; plotTip = null;
     if (view.type === 'city') {
-      h = `<header><h2>${s.head}</h2><p class="fact">${s.sub}</p></header><ul class="keys"><li>${s.k1}</li><li>${s.k2}</li><li>${s.k3}</li></ul>
-        <div class="rows">${order.map((d) => `<button class="drow" data-d="${d.di}"><i style="background:${d.color}"></i><b>${dn(d)}<em>${hood(d)}</em></b><span>${s.row(fmt(d.count), pct(d.lit, d.count))}</span></button>`).join('')}</div>`;
+      h = `<header><h2>${s.head}</h2><p class="fact">${s.sub}</p></header>${groupBlock(null)}${glow ? '' : `<ul class="keys"><li>${s.k1}</li><li>${s.k2}</li><li>${s.k3}</li></ul>`}
+        <div class="rows">${order.map((d) => `<button class="drow" data-d="${d.di}"><i style="background:${d.color}"></i><b>${dn(d)}<em>${hood(d)}</em></b><span>${glow ? X.matchTip(fmt(d.h), fmt(d.count)) : s.row(fmt(d.count), pct(d.lit, d.count))}</span></button>`).join('')}</div>`;
     } else if (view.type === 'district') {
-      const d = view.d, now = d.pool[d.board.cur];
+      const d = view.d, now = d.board.pool[d.board.cur];
       h = `<header><div class="nav"><button data-act="city">${s.all}</button><span><button data-act="prev">‹</button><button data-act="next">›</button></span></div>
-        <h2><i class="sw" style="background:${d.color}"></i>${dn(d)}</h2><p class="hood">${s.lives(hood(d))}</p><p class="fact">${s.fact({ count: fmt(d.count), lots: d.lots, lit: pct(d.lit, d.count), gold: fmt(d.gold), solo: d.solo, last: fmt(d.last) })}</p></header>
-        <section><h3>${s.boardNow}</h3><button class="poster wide" data-act="tray"><img src="${esc(now.img)}" alt=""><b>${esc(now.name)}</b></button><button class="paper-btn" data-act="tray">${s.boardBtn}</button></section>
+        <h2><i class="sw" style="background:${d.color}"></i>${dn(d)}</h2><p class="hood">${s.lives(hood(d))}</p><p class="fact">${s.fact({ count: fmt(d.count), lots: d.lots, lit: pct(d.lit, d.count), gold: fmt(d.gold), solo: d.solo, last: fmt(d.last) })}</p></header>${groupBlock(d)}
+        <section><h3>${s.boardNow}</h3>${dealSeg()}${now ? `<button class="poster wide" data-act="tray"><img src="${esc(now.img)}" alt=""><b>${esc(now.name)}</b></button><button class="paper-btn" data-act="tray">${s.boardBtn}</button>` : `<p class="note">${X.dealEmpty}</p>`}</section>
         <p class="note foot">${s.hint}</p>`;
     } else if (view.type === 'tray') {
       const d = view.d;
-      h = `<header><div class="nav"><button data-act="${d ? 'district' : 'city'}">${d ? s.toDistrict(dn(d)) : s.all}</button></div><h2>${d ? s.trayHead(dn(d)) : s.trayAll}</h2><p class="note">${d ? '' : s.cityBoard + '. '}${s.trayNote}</p></header>
-        <div class="posters two">${view.cards.map((c, k) => `<button class="poster" data-card="${k}"><img src="${esc(c.img)}" alt="" loading="lazy"><b>${esc(c.name)}</b><span>${c.pos}% · ${s.reviews(fmt(c.rev))}</span></button>`).join('')}</div>
-        <button class="paper-btn" data-act="tray">${s.again}</button>`;
+      h = `<header><div class="nav"><button data-act="${d ? 'district' : 'city'}">${d ? s.toDistrict(dn(d)) : s.all}</button></div><h2>${d ? s.trayHead(dn(d)) : s.trayAll}</h2>${dealSeg()}<p class="note">${d ? '' : s.cityBoard + '. '}${X.dealNote[deal]}</p></header>
+        ${view.cards.length ? `${posters(view.cards)}<button class="paper-btn" data-act="tray">${s.again}</button>` : `<p class="note">${X.dealEmpty}</p>`}`;
+    } else if (view.type === 'list') {
+      h = `<header><div class="nav"><button data-act="back">←</button></div><h2 class="small">${esc(view.title)}</h2><p class="note">${view.note}</p></header>${view.cards.length ? posters(view.cards) : `<p class="note">${X.noTags}</p>`}`;
     } else if (view.type === 'building') {
       const b = view.b, d = b.d, solo = b.n === 1;
-      let list = `<p class="note">${s.loading}</p>`;
+      let list = `<p class="note">${s.loading}</p>`, toggle = '';
       if (namesReady) {
-        const ids = d.ids.slice(b.start, b.start + b.n), shown = ids.slice(0, view.limit);
-        list = `<ol class="residents" start="${b.start + 1}">${shown.map((i) => `<li><button data-game="${i}"><b>${esc(big.names[i])}</b><span>${Math.floor(big.d.yearf[i])} · ${s.reviews(fmt(big.d.rev[i]))}</span></button></li>`).join('')}</ol>${ids.length > shown.length ? `<button class="paper-btn" data-act="more">${s.more(fmt(Math.min(200, ids.length - shown.length)))}</button>` : ''}`;
+        const all = d.ids.slice(b.start, b.start + b.n), hits = glow ? all.filter((i) => lens.hit(i)) : all, only = glow && !view.all && !solo && hits.length > 0, ids = only ? hits : all, shown = ids.slice(0, view.limit);
+        if (glow && !solo && hits.length) toggle = `<button class="chip" data-act="toggle">${only ? X.showAll(fmt(b.n)) : X.showMatch(fmt(hits.length))}</button>`;
+        list = `<ol class="residents${only ? ' plain' : ''}" start="${b.start + 1}">${shown.map((i) => `<li${i === view.mark ? ' id="marked"' : glow && !only && lens.hit(i) ? ' class="hit"' : ''}><button data-game="${i}"><b>${esc(big.names[i])}</b><span>${Math.floor(big.d.yearf[i])} · ${s.reviews(fmt(big.d.rev[i]))}</span></button></li>`).join('')}</ol>${ids.length > shown.length ? `<button class="paper-btn" data-act="more">${s.more(fmt(Math.min(200, ids.length - shown.length)))}</button>` : ''}`;
       }
       h = `<header><div class="nav"><button data-act="district">${s.toDistrict(dn(d))}</button></div><h2>${solo ? esc(topName(b) || '…') : s.house(fmt(b.n))}</h2>
-        <p class="fact">${solo ? s.solo + '. ' : ''}${s.rank(fmt(b.start + 1), fmt(b.start + b.n), dn(d))} ${solo ? '' : s.range(fmt(b.minRev), fmt(b.maxRev))}</p></header>${list}`;
+        <p class="fact">${solo ? s.solo + '. ' : ''}${s.rank(fmt(b.start + 1), fmt(b.start + b.n), dn(d))} ${solo ? '' : s.range(fmt(b.minRev), fmt(b.maxRev))}${glow ? ` <b>${X.matchTip(fmt(b.h), fmt(b.n))}.</b>` : ''}</p>${toggle}</header>${list}`;
+    } else if (view.type === 'compare') {
+      const st = groupStats(null), on = lens.active(), tg = on ? lens.typicalTags(st.ids, 9).filter(([id]) => !lens.F.tags.includes(id)).slice(0, 6) : [];
+      const rows = pins.map((i, k) => { const sd = standing(i), d = big.d, cell = (v, p) => `<td>${v}${p === null ? '' : `<small>${X.pct(p)}</small>`}</td>`;
+        return `<tr><td><button data-game="${i}"><i class="pn">${k + 1}</i>${esc(namesReady ? big.names[i] : '…')}</button></td>${cell(money(d.price[i] / 100), sd.price)}${cell(lens.fresh(i) ? fmt(d.rev[i]) : '–', sd.rev)}${cell(lens.fresh(i) && d.rev[i] >= 10 ? d.pos[i] + '%' : '–', sd.pos)}<td><button class="chip" data-unpin="${i}" aria-label="${X.unpin}">×</button></td></tr>`; });
+      h = `<header><div class="nav"><button data-act="city">${s.all}</button></div><h2>${X.cmpHead}</h2><p class="note">${X.cmpSub}</p></header>
+        <section class="group"><h3>${X.cmpGroup}<em>${on ? X.group(fmt(st.n)) : `${X.all} · ${fmt(st.n)}`}</em></h3>${chipsHtml(lens)}${on ? '' : `<p class="note">${X.cmpNoFilter}</p>`}${statsHtml(st, lens.F.tags.length > 0)}${tg.length ? `<p class="note">${X.typical}: ${tg.map(([id, , lift]) => `${esc(lens.ext.tags[id])} (${X.times(lift.toFixed(1))})`).join(', ')}</p>` : ''}</section>
+        <section><h3>${X.cmpPinned}</h3>${pins.length ? `<table class="cmp"><thead><tr>${X.cmpCols.map((c) => `<th>${c}</th>`).join('')}<th></th></tr></thead><tbody>${rows.join('')}</tbody></table>` : `<p class="note">${X.cmpEmpty}</p>`}</section>
+        <section><h3>${X.cmpChart}</h3><div class="plot"><canvas id="scatter"></canvas></div><p class="note" id="scatter-note"></p></section>`;
     }
     guide.innerHTML = h; guide.classList.add('on'); root.classList.toggle('deep', view.type !== 'city');
+    if (view.type === 'compare') drawScatter(groupStats(null));
   }
-  const viewD = () => (view.type === 'city' ? null : view.type === 'building' ? view.b.d : view.d);
+  // Price against reviews for the reference group: quiet ink dots, the pinned games in the accent colour with their numbers.
+  function drawScatter(st) {
+    const c = $('#scatter'), W = c.parentElement.clientWidth, H = 260, dpr = Math.min(devicePixelRatio || 1, 2), q = c.getContext('2d'), d = big.d, X = x();
+    c.width = W * dpr; c.height = H * dpr; c.style.height = H + 'px'; q.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const L = 40, R = 12, T = 12, B = 38, ids = st.ids.filter((i) => lens.fresh(i)), step = Math.max(1, Math.ceil(ids.length / 4000));
+    let mx = 10; for (const i of ids) if (d.rev[i] > mx) mx = d.rev[i]; for (const i of pins) if (d.rev[i] > mx) mx = d.rev[i];
+    const top = Math.ceil(Math.log10(mx + 1)), PX = (i) => L + (Math.min(d.price[i], 6000) / 6000) * (W - L - R), PY = (v) => H - B - (Math.log10(v + 1) / top) * (H - T - B);
+    q.font = '11px system-ui, sans-serif'; q.fillStyle = 'rgba(23,26,46,.7)'; q.strokeStyle = 'rgba(23,26,46,.12)'; q.lineWidth = 1; q.textBaseline = 'middle'; q.textAlign = 'right';
+    for (let k = 0; k <= top; k++) { const v = k ? 10 ** k : 0, y = Math.round(PY(v)) + 0.5; q.beginPath(); q.moveTo(L, y); q.lineTo(W - R, y); q.stroke(); q.fillText(v >= 1e6 ? v / 1e6 + 'M' : v >= 1000 ? v / 1000 + 'k' : v, L - 6, y); }
+    q.textAlign = 'center'; q.textBaseline = 'top'; for (const p of [0, 20, 40, 60]) q.fillText(p === 60 ? '$60+' : '$' + p, L + (p / 60) * (W - L - R), H - B + 6);
+    q.fillText(X.axisPrice, (L + W - R) / 2, H - 15); q.save(); q.translate(10, T + (H - T - B) / 2); q.rotate(-Math.PI / 2); q.fillText(X.axisRev, 0, -5); q.restore();
+    const pts = []; q.fillStyle = 'rgba(23,26,46,.3)';
+    for (let k = 0; k < ids.length; k += step) { const i = ids[k], px = PX(i), py = PY(d.rev[i]); pts.push([px, py, i]); q.beginPath(); q.arc(px, py, 1.8, 0, 6.3); q.fill(); }
+    pins.forEach((i, k) => { // a paper ring keeps a pinned dot readable on top of the cloud
+      const px = PX(i), py = PY(lens.fresh(i) ? d.rev[i] : 0); pts.push([px, py, i]);
+      q.fillStyle = PAPER_C; q.beginPath(); q.arc(px, py, 8, 0, 6.3); q.fill(); q.fillStyle = '#c2551f'; q.beginPath(); q.arc(px, py, 6, 0, 6.3); q.fill();
+      q.fillStyle = INK; q.font = '700 12px system-ui, sans-serif'; q.textAlign = 'left'; q.textBaseline = 'middle'; q.fillText(k + 1, px + 10, py);
+    });
+    plot = { pts, c }; $('#scatter-note').textContent = X.cmpChartNote(Math.ceil(ids.length / step), ids.length);
+  }
+  const nearPlot = (ev) => { if (!plot) return -1; const r = plot.c.getBoundingClientRect(), mx = ev.clientX - r.left, my = ev.clientY - r.top; let best = -1, bd = 144; for (let k = plot.pts.length - 1; k >= 0; k--) { const p = plot.pts[k], dd = (p[0] - mx) ** 2 + (p[1] - my) ** 2; if (dd < bd) { bd = dd; best = p[2]; } } return best; };
+  guide.addEventListener('pointermove', (ev) => { if (ev.target.id !== 'scatter') { plotTip = null; return; } const i = nearPlot(ev); plotTip = i >= 0 && namesReady ? `${big.names[i]} · ${money(big.d.price[i] / 100)} · ${t().reviews(fmt(big.d.rev[i]))}` : null; ev.target.style.cursor = i >= 0 ? 'pointer' : ''; });
+  const viewD = () => (view.type === 'building' ? view.b.d : view.d || null);
   guide.addEventListener('click', (e) => {
+    if (e.target.id === 'scatter') { const i = nearPlot(e); if (i >= 0 && namesReady) openCard(gameCard(i)); return; }
     const el = e.target.closest('button'); if (!el) return;
+    if (el.dataset.clear) { clearFilter(lens, el.dataset.clear); bar.relang(); return refilter(); }
+    if (el.dataset.deal) { deal = el.dataset.deal; fillBoards(); if (view.type === 'tray') view.cards = hand(boardOf(view.d)); render(); return sync(); }
+    if (el.dataset.unpin) { togglePin(+el.dataset.unpin); render(); return sync(); }
     if (el.dataset.d) return go({ type: 'district', d: dist[+el.dataset.d] });
-    if (el.dataset.card) return openCard(view.cards[+el.dataset.card]);
+    if (el.dataset.card) return openCard(withIndex(view.cards[+el.dataset.card]));
     if (el.dataset.game) return openCard(gameCard(+el.dataset.game));
     const a = el.dataset.act, d = viewD();
     if (a === 'city') go({ type: 'city' });
     else if (a === 'district') go({ type: 'district', d });
     else if (a === 'prev' || a === 'next') { const k = order.indexOf(d); go({ type: 'district', d: order[(k + (a === 'next' ? 1 : order.length - 1)) % order.length] }); }
-    else if (a === 'tray') go({ type: 'tray', d, cards: hand(d ? d.board : boards[boards.length - 1]) }, true);
+    else if (a === 'tray') { const bd = boardOf(d); if (deal !== 'pop') fillBoard(bd); go({ type: 'tray', d, cards: hand(bd) }, true); } // a fresh sample each time, not the same sixty
     else if (a === 'more') { view.limit += 200; const y = guide.scrollTop; render(); guide.scrollTop = y; }
+    else if (a === 'toggle') { view.all = !view.all; render(); }
+    else if (a === 'back') go(view.back || { type: 'city' }, true);
   });
   guide.addEventListener('pointerover', (e) => { const el = e.target.closest('.drow'); hoverD = el ? +el.dataset.d : -1; });
   let overPanel = false;
   guide.addEventListener('pointerenter', () => { overPanel = true; });
-  guide.addEventListener('pointerleave', () => { hoverD = -1; overPanel = false; });
-  function go(v, keepCam) { view = v; closeCard(); if (v.type === 'building') v.limit = 200; render(); guide.scrollTop = 0; if (!keepCam) frameCam(); }
+  guide.addEventListener('pointerleave', () => { hoverD = -1; overPanel = false; plotTip = null; });
+  function go(v, keepCam, keepCard) { view = v; if (!keepCard) { cardCur = -1; closeCard(); } if (v.type === 'building' && !v.limit) v.limit = 200; render(); guide.scrollTop = 0; if (!keepCam) frameCam(); sync(); }
   function frameCam() { // the focus point is held at a fixed spot left of the panel, whatever the zoom and angle
     const W = innerWidth, H = innerHeight, th = tgt ? tgt.th : TH0, d = viewD(), ca = Math.abs(Math.cos(th)), sa = Math.abs(Math.sin(th));
     if (!d) tgt = { f: [-300, 1500], z: Math.min((W * 0.8) / ((u1 - u0) * ca + (v1 - v0) * sa), (H * 0.8) / (((u1 - u0) * sa + (v1 - v0) * ca) * SINP)), th }; // the east end slips under the panel; drag to see it
     else tgt = { f: [d.cores[0][0], d.cores[0][1] + d.reach * 0.25], z: clamp((Math.min(W * 0.56, H * 0.9) * 0.5) / d.reach, 0.15, 0.3), th };
   }
-  function relang() { $('#p2-back').textContent = t().back; $('#p2-post').textContent = t().postcard; $('#p2-turn span').textContent = t().turn; render(); }
+  function relang() { $('#p2-back').textContent = t().back; $('#p2-post').textContent = t().postcard; $('#p2-turn span').textContent = t().turn; if (bar) bar.relang(); render(); }
 
   // ---------------------------------------------------------- camera maths (orthographic, free yaw)
   const AX = () => innerWidth * 0.335, AY = () => innerHeight * 0.56; // where the focus point sits on screen
@@ -267,27 +416,28 @@ export function createDistricts({ cv, g, openCard, closeCard, getMouse, onExit }
   $('#p2-left').addEventListener('click', () => turn(1)); $('#p2-right').addEventListener('click', () => turn(-1));
   cv.addEventListener('click', (e) => {
     if (!active || moved || !ready) return; const h = hit(e.clientX, e.clientY), cur = viewD();
-    if (!h) { if (view.type !== 'city') go(view.type === 'district' ? { type: 'city' } : { type: 'district', d: cur }, view.type !== 'district'); return; }
+    if (bar) bar.close();
+    if (!h) { if (cur) go(view.type === 'district' ? { type: 'city' } : { type: 'district', d: cur }, view.type !== 'district'); else if (view.type === 'tray' || view.type === 'list') go({ type: 'city' }, true); return; }
     if (h.board) return go({ type: 'tray', d: h.board.d, cards: hand(h.board) }, true);
     if (h.lm) return go({ type: 'district', d: h.lm.d });
     if (h.item.b.d === cur) go({ type: 'building', b: h.item.b }, true); else go({ type: 'district', d: h.item.b.d });
   });
-  addEventListener('keydown', (e) => { if (!active || e.target.tagName === 'INPUT') return; if (e.key === 'Escape') go(view.type === 'building' || (view.type === 'tray' && view.d) ? { type: 'district', d: viewD() } : { type: 'city' }); if (e.key === 'q' || e.key === 'ArrowLeft') turn(1); if (e.key === 'e' || e.key === 'ArrowRight') turn(-1); });
+  addEventListener('keydown', (e) => { if (!active || e.target.tagName === 'INPUT') return; if (e.key === 'Escape') { if (bar) bar.close(); go(view.type === 'building' || (view.type === 'tray' && view.d) ? { type: 'district', d: viewD() } : { type: 'city' }); } if (e.key === 'q' || e.key === 'ArrowLeft') turn(1); if (e.key === 'e' || e.key === 'ArrowRight') turn(-1); });
   $('#p2-back').addEventListener('click', () => { exit(); onExit(); });
 
   async function enter() {
     active = true; cam = null; bal = null; fade = 0; root.classList.add('on'); view = { type: 'city' }; tgt = null;
     if (!ready) { guide.innerHTML = `<p class="note">${t().wait}</p>`; guide.classList.add('on'); await (loading || (loading = load())); }
-    frameCam(); relang();
+    frameCam(); relang(); restore(); bar.relang();
   }
-  function exit() { active = false; root.classList.remove('on'); guide.classList.remove('on'); closeCard(); tip.style.opacity = 0; cv.style.cursor = ''; }
+  function exit() { active = false; root.classList.remove('on'); guide.classList.remove('on'); closeCard(); cardCur = -1; if (bar) bar.close(); tip.style.opacity = 0; cv.style.cursor = ''; history.replaceState(null, '', location.pathname + location.search); }
 
   // ---------------------------------------------------------- frame
   function drawItem(it, bucket, k, tt, s, focus) {
     const [X, Y] = proj(it.u, it.v), W = innerWidth, H = innerHeight;
     if (X < -160 || X > W + 160 || Y < -30 || Y > H + 900 * cam.z) return;
     if (it.kind === 'board') {
-      const bd = it; bd.rect = null; if (bd.d ? bd.d !== focus : !!focus && view.type !== 'city') return;
+      const bd = it; bd.rect = null; if (!bd.pool.length) return; if (bd.d ? bd.d !== focus : !!focus && view.type !== 'city') return;
       if (tt - bd.t0 > 4.6) { bd.prev = bd.cur; bd.cur = pick(bd); bd.t0 = tt; if (view.type === 'district' && view.d === bd.d) render(); }
       const big2 = !bd.d, bw = clamp(300 * cam.z + (big2 ? 70 : 50), 60, 130), bh = (bw * 215) / 460, post = Math.max(18, 190 * cam.z), bx = X - bw / 2, by = Y - post - bh;
       g.strokeStyle = INK; g.lineWidth = Math.max(1.4, 9 * cam.z); for (const ox of [-bw * 0.3, bw * 0.3]) { g.beginPath(); g.moveTo(X + ox, by + bh); g.lineTo(X + ox * 0.5, Y); g.stroke(); }
@@ -302,9 +452,15 @@ export function createDistricts({ cv, g, openCard, closeCard, getMouse, onExit }
     if (it.kind === 'boat') { const bob = Math.sin(tt * 1.4 + it.u) * 1.5; g.drawImage(sp.cv, X - sp.ox * sc, Y - sp.oy * sc + bob, sp.w * sc, sp.h * sc); return; }
     const hov = hover && (hover.item === it || hover.lm === it), sel = view.type === 'building' && it.b === view.b;
     if (it.kind === 'b' && (sel || (hov && it.b.d === viewD()))) { g.strokeStyle = '#ffb454'; g.lineWidth = 2.5; g.beginPath(); g.ellipse(X, Y, sp.half * sc * 1.2, sp.half * sc * 0.62, 0, 0, 6.3); g.stroke(); }
+    const ring = ringPass && it.kind === 'b' && it.b.h > 0; // the lens marks a building with a ring on the ground, never by repainting it
+    if (ring) { g.strokeStyle = LENS_COL[lens.F.lens]; g.lineWidth = 2; g.beginPath(); g.ellipse(X, Y, sp.half * sc * 1.05 + 2, sp.half * sc * 0.54 + 1.5, 0, 0, 6.3); g.stroke(); }
     const lift = sel ? 6 : hov ? 3 : 0;
     g.drawImage(sp.cv, X - sp.ox * sc, Y - sp.oy * sc - lift, sp.w * sc, sp.h * sc);
     if (it.kind === 'b' && it.b.gold) { const ty = Y - sp.top * sc - lift, r = clamp(26 * cam.z + 3, 3, 12), gl = g.createRadialGradient(X, ty, 0, X, ty, r); gl.addColorStop(0, 'rgba(255,240,170,1)'); gl.addColorStop(0.35, 'rgba(255,214,110,.7)'); gl.addColorStop(1, 'rgba(255,214,110,0)'); g.fillStyle = gl; g.fillRect(X - r, ty - r, r * 2, r * 2); }
+    if (ring && it.b.n > 1 && (cam.z > 0.17 || hov || sel)) { // how many inside: a building of 180 games is not 180 matches
+      const txt = fmt(it.b.h), ty = Y - sp.top * sc - lift - 11; g.font = '700 11px system-ui, sans-serif'; const tw = g.measureText(txt).width + 10;
+      g.fillStyle = PAPER_C; g.strokeStyle = LENS_COL[lens.F.lens]; g.lineWidth = 1.5; g.beginPath(); g.roundRect(X - tw / 2, ty - 8, tw, 16, 8); g.fill(); g.stroke(); g.fillStyle = INK; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(txt, X, ty + 0.5);
+    }
     if (it.key === 'lm:cnTower') { g.fillStyle = `rgba(255,80,80,${0.45 + 0.55 * Math.sin(tt * 3)})`; g.beginPath(); g.arc(X, Y - sp.top * sc, Math.max(2, 14 * cam.z), 0, 6.3); g.fill(); }
   }
   function draw(now) {
@@ -334,9 +490,12 @@ export function createDistricts({ cv, g, openCard, closeCard, getMouse, onExit }
     const hd = hoverD >= 0 ? dist[hoverD] : hover ? (hover.board ? hover.board.d : hover.item ? hover.item.b.d : hover.lm.d) : null, focus = sd || hd;
     budget = 60;
     for (const it of items) drawItem(it, bucket, k, tt, s, focus);
-    if (focus) { // fade the rest of the city under a sheet of tracing paper, then redraw the chosen genre on top
-      g.fillStyle = `rgba(243,234,216,${sd ? 0.62 : 0.4})`; g.fillRect(0, 0, W, H);
-      for (const it of items) if ((it.kind === 'b' && it.b.d === focus) || ((it.kind === 'lm' || it.kind === 'board') && it.d === focus) || (it.kind === 'board' && !it.d && !sd)) drawItem(it, bucket, k, tt, s, focus);
+    if (focus || glow) { // fade the city under a sheet of tracing paper, then redraw on top what was asked for: the chosen genre, the buildings the lens picked, or both
+      g.fillStyle = `rgba(243,234,216,${sd ? 0.62 : focus ? 0.4 : 0.5})`; g.fillRect(0, 0, W, H); ringPass = glow;
+      for (const it of items) {
+        if (it.kind === 'b' ? (!focus || it.b.d === focus) && (!glow || it.b.h > 0) : it.kind === 'lm' ? !!focus && it.d === focus : it.kind === 'board' && (focus ? it.d === focus || (!it.d && !sd) : true)) drawItem(it, bucket, k, tt, s, focus);
+      }
+      ringPass = false;
     }
     // neighbourhood flags
     const fam = getComputedStyle(document.body).fontFamily; g.textAlign = 'center'; g.textBaseline = 'middle';
@@ -353,9 +512,10 @@ export function createDistricts({ cv, g, openCard, closeCard, getMouse, onExit }
       }
     }
     let tipText = null;
-    if (hover && hover.board) tipText = s.tipBoard(hover.board.pool[hover.board.cur].name);
+    if (plotTip) tipText = plotTip;
+    else if (hover && hover.board) tipText = s.tipBoard(hover.board.pool[hover.board.cur].name);
     else if (hover && hover.lm) tipText = `${hover.lm.name[lang]} · ${dn(hover.lm.d)}`;
-    else if (hover && hover.item) { const b = hover.item.b; tipText = (b.n === 1 ? s.tipSolo(topName(b) || '…', fmt(b.maxRev)) : s.tipHouse(fmt(b.n), topName(b))) + (b.d !== sd ? ` · ${dn(b.d)}` : ''); }
+    else if (hover && hover.item) { const b = hover.item.b; tipText = (b.n === 1 ? s.tipSolo(topName(b) || '…', fmt(b.maxRev)) : s.tipHouse(fmt(b.n), topName(b))) + (b.d !== sd ? ` · ${dn(b.d)}` : '') + (glow ? ` · ${x().matchTip(fmt(b.h), fmt(b.n))}` : ''); }
 
     // the balloon
     const fp = focus ? proj(focus.cores[0][0], focus.cores[0][1]) : null, bx0 = fp ? clamp(fp[0] - W * 0.2, 60, W * 0.6) : W * 0.1, by0 = fp ? clamp(fp[1] - 700 * z - 90, H * 0.1, H * 0.55) : H * 0.24;
@@ -373,5 +533,5 @@ export function createDistricts({ cv, g, openCard, closeCard, getMouse, onExit }
     cv.style.cursor = drag && moved ? 'grabbing' : hover ? 'pointer' : 'grab';
     if (tipText && mouse) { tip.textContent = tipText; tip.style.opacity = 1; tip.style.transform = `translate(${Math.min(mouse[0] + 16, W - 400)}px,${mouse[1] + 18}px)`; } else tip.style.opacity = 0;
   }
-  return { enter, exit, draw, relang, get active() { return active; } };
+  return { enter, exit, draw, relang, cardExtra, get active() { return active; } };
 }

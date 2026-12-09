@@ -13,8 +13,15 @@ An interactive, hand-drawn city built from 124,146 Steam games. Desktop browsers
 The site has three parts:
 
 1. **Timeline (the opening)**: scroll down and a hot-air balloon carries you from 1997 to 2026 while the city is built one year at a time.
-2. **Toronto map (explore and compare)**: the whole city turns into a rotatable map of Toronto, with one neighbourhood per game genre. You can filter, switch lenses, find similar games, and build a reference group to compare games against.
-3. **Data and methods** (`data.html`): charts for the headline numbers, how each number is computed, what this data cannot tell you, and a CSV download for every table.
+2. **Game Tag Atlas**. Each pavilion represents a tag. The horizontal axis shows the year-adjusted share reaching 500 reviews. The vertical axis shows the share of 2018–2024 releases that came out in 2022–2024. Nearby pavilions form blocks of up to 20. The building-only clearance is 0.8 of a tile, with extra room behind tall facades. Long ridges and a waterfront shelf set the grade. Dirt, brick and slate footpaths follow the ground to openings in the curb. Each pavilion has one map label that changes style on hover or selection. Select a pavilion to see its survey point, related tags and game covers. “Original districts” opens the Toronto map.
+
+   The Stroll · Plan · Find switch hanging under the Tag Atlas stop picks one of three ways in, adapted from [Steam Galaxy](https://github.com/summer2048/steam-galaxy-viz):
+   - **Stroll** is the map itself. Its figures are each pavilion's two map coordinates, plus small hover cards: a pavilion's basic figures on the map, a game's figures on its cover, one for each cover-size option (reviews, rating, list price, playtime, owners, est. gross), with the one sizing the covers highlighted. Terms marked * are explained under the map. An open pavilion appears as a card (its building and name) with a grip, and covers say "Drag to Liked" under the mouse; until your first drag the card nudges toward the list. On the map itself, hold a building for a moment and drag: it lifts off as its card (a quick drag still pans, a click still opens it, Esc cancels). Drag that card, the pavilion card or any cover onto **♥ Liked**, the sidebar on the left (or onto the Liked button), or tap its ♡. The sidebar keeps each tag as a card with its building and each game as a card with its cover; whatever was just added lights up, and the Liked button counts it. Choosing is two steps: select a pavilion, and the side panel widens to show its 48 best-known games on one page under the pavilion's details, as in Steam Galaxy, so the covers never hide the map; select a cover for its details, or tap the ♡ in its corner. Cover area follows the chosen metric, and a game whose share would leave its cover too small to recognise is left out. A pavilion holds its tagged games from every release year (Farming Sim opens with Stardew Valley), while its place on the map is still measured on 2018–2024 releases. Covers can be sized by reviews, rating, list price, playtime, owners or estimated gross, but no values are printed. The few tagged entries with no pavilion tag (mostly software) still turn up in search, marked “not on the map”, with the reason.
+   - **Plan a game**: pick a lane (one tag or a combo) to see its year-adjusted success against the market, how crowded it is getting, the blue / red ocean call for single tags, companion tags, store-page practice and the games that made it. Then compare up to three plans by price tier and number of languages, with bootstrap ranges. Success can mean 500+ reviews, 200k+ owners or an estimated $1M gross.
+   - **Find a game**: step 1, *Recommend based on*, holds up to five games and any number of tags as cards. It starts from your likes; add more by searching games or tags, or by dragging cards in from Liked. Its cards can be dragged back to Liked. A pick must carry at least one of the tags (any game when there are none) and is scored against the games, by simple rules, on what you choose: gameplay, rating, price, hidden gems, and more of the tags. Step 2 gives six picks. Click one to see in step 3 why it was chosen, compared item by item, or drag it to Liked or into step 1.
+
+   Likes stay in this browser. Every Plan and Find view has its own link (`#map/studio/…`).
+3. **Data and methods** (`data.html`, not linked from the main page; open it by its address): charts for the headline numbers, how each number is computed, what this data cannot tell you, and a CSV download for every table.
 
 | Timeline | The whole map | One district |
 | --- | --- | --- |
@@ -34,7 +41,7 @@ The site has three parts:
 | A building on the map | One or more games: the better known a game is, the closer it sits to the centre and the more likely it gets a tower of its own; small houses at the edge hold hundreds each |
 | A billboard | Cycles through the district's games, better-known ones more often; click it to get a handful of games to pick from |
 
-Genres and districts:
+Windows and years in the table above refer to the opening timeline. The billboards, building rings and place names below belong to the original Toronto districts.
 
 | Genre | District |
 | --- | --- |
@@ -62,9 +69,11 @@ If you changed the code and don't see the change, force-reload with Ctrl+Shift+R
 
 ## Controls
 
-- **Timeline**: scroll to move forward; toggle EN / 中文 at the top right; search for a game to find its window; or show only the gold 1%.
-- **Entering the map**: scroll to the panorama and click "Walk into the districts", or click "Go to the map" at the top right at any time.
-- **Map**: drag to pan, scroll to zoom, `Q` / `E` or the round buttons to rotate (90° per step, four orientations). Click a district, billboard or building to see the games inside; click a game to open its detail card.
+- **Top right, on every page**: EN / 中文, then a three-stop switch: **Prologue** (the story from the start), **Skyline** (the whole city, 1997–2026) and **Tag Atlas**. While you scroll the story, its knob rides between the first two stops, and you can drag it. Under Tag Atlas hangs **Stroll · Plan · Find**: from the story it opens the atlas straight in that mode.
+- **Timeline**: scroll to move forward; search for a game to find its window; or show only the gold 1%.
+- **Entering the map**: click Tag Atlas (or one of Stroll · Plan · Find) at any time, or scroll to the panorama and click "Walk into the districts".
+- **Tag atlas** supports dragging, scrolling and pinch zoom. Curved streets link clusters of pavilions to open courtyards. Lamp groups follow curbs, and benches and reeds occupy waterfront sites. Category labels grow more numerous towards street level. Hover over a block to list its pavilions and Steam tags. Hover over any pavilion, even while another is selected, for its basic figures (terms marked * are explained under the map): games across every year, the share of new releases, the 500-review rate, the average positive rating, median reviews and list price, and its most-reviewed game. At street scale the numbered markers follow the same order as the list. On a touchscreen, tap open ground in a block to open its directory. Select a name, pavilion or numbered group to explore. Select a paved footpath to enter. After selecting a pavilion, follow its white main-street routes to explore shared games. Neighbours can connect directly through a shared courtyard. A shared section offers a choice of destinations. Leave a block with the map button or Escape to keep the current camera. The motion control pauses street animals, the balloon, clouds and moving shadows.
+- **Original districts** (retired): the Toronto district map is no longer linked from the site, and old `#map?view=districts` links open the tag atlas. The tools below belonged to it; its code (`js/districts.js`) is still in the repository.
 - **Lenses**: three buttons along the top. "Attention" is the city as is; "Well rated" rings buildings that hold games with well-supported positive reviews; "Hidden gems" rings well-reviewed games that have few reviews. Buildings never move, they only get ringed.
 - **Filters**: price, release year, play modes, languages, platforms, and tags (up to three). With a filter on, every building and district shows "N of M match".
 - **Billboards**: three ways to draw games — "Best known", "Hidden gems" and "Anything" — all of which respect the current filter.
@@ -87,6 +96,9 @@ site/            The site itself (fully static: no build step, no third-party li
   js/lens.js       Filters, lenses, reference-group statistics, similar games (pure computation, shared by the map and the data page)
   js/explore.js    The map's top toolbar: search, lenses, filters, share link
   js/datapage.js   Charts and tables for the data and methods page
+  js/tag-atlas.js  Part 2: the Game Tag Atlas (map view in js/tag-map-view.js)
+  js/studio.js     The atlas's top bar, likes sidebar, Plan a game and Find a game
+  js/gamedb.js     Queries over the per-game table: success rates, lanes, plans, recommendations (shared with Steam Galaxy's scripts/db.js)
   data/            Preprocessed data
   sprites/         Hand-drawn art for the map (generated by scripts/artkit_sprites.py)
   models.html      Overview page of every building component
@@ -105,6 +117,10 @@ docs/screenshots/  Screenshots used in this README
 | `site/data/ext.bin` + `ext.json` | Columns for filtering and comparison: top 8 tags, all genres, platforms and play modes, languages, owner ranges, and so on, plus the tag table and collection dates |
 | `site/data/detail/000.json` … | Description, developer and publisher per game, 512 games per file, loaded only when a card opens (about 27 MB in all) |
 | `site/data/names.json` | Game names and cover URLs |
+| `site/data/studio/games.json` + `meta.json` | The per-game table Plan a game and Find a game query (83,353 games, 9.5 MB, loaded on first use), tag families, and which covers the atlas ships |
+| `site/data/tag-atlas/games.json` + `groups/` | Every game a pavilion holds (83,115, every year, 5.4 MB): appid, name, year, reviews, positive reviews, home pavilion, list price, median hours played, owners (band top); `groups/` lists each pavilion's games by reviews. Cover sizes and the cover hover card read only this |
+| `site/data/tag-atlas/stats.json` | Each pavilion's hover figures over every year it holds: games, games with 10+ reviews, their mean positive share, median reviews, median list price, free share, most-reviewed game |
+| `site/data/studio/offmap.json` | The 238 tagged entries no pavilion holds (none of their tags has one; mostly software), so the atlas's search can still explain them |
 | `site/data/city.json` | Per-year statistics and the 2026 projection |
 | `site/data/diorama.json` | The best-known games in each genre |
 | `site/data/lod*.webp` | Cover thumbnail atlases (used only by `wall.html`) |
@@ -154,6 +170,16 @@ python scripts/build_extra.py data_raw/games.parquet data_raw/games.csv site/dat
 ```
 
 `fetch_thumbs.py` downloads every game's cover and takes about 6 minutes. If you only want to refresh the filter columns and game details, run just the last command, `build_extra.py`; it doesn't need the covers.
+
+The pavilions' game lists and Plan a game / Find a game use the per-game table built by [Steam Galaxy](https://github.com/summer2048/steam-galaxy-viz). To refresh them, point these scripts at a checkout of that project. The first refills the pavilions (every release year) and their hover figures without touching the map; the second copies the table Studio queries:
+
+```bash
+python scripts/build_tag_games.py --galaxy ../steam-galaxy-viz
+```
+
+```bash
+python scripts/build_studio.py --galaxy ../steam-galaxy-viz --out site/data/studio
+```
 
 On Windows, run these scripts with `-X utf8` (for example `python -X utf8 scripts/build_city.py …`), otherwise printing game names that contain ™ or ® to the console raises an encoding error.
 

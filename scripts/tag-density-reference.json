@@ -1,0 +1,6 @@
+{
+  "radius": 5,
+  "open": 2.616096624971523,
+  "historic": 9.335149006753953,
+  "reference": "Peak of the sum of exp(-squared ground-grid distance / 50) at all 285 pavilion anchors. The aligned 34-cell revision is rated 3, and the historic tag-site-baseline layout 9."
+}
