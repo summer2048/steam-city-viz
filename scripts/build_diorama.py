@@ -1,8 +1,11 @@
 # Layout + stats for the 2.5D diorama (site/data/diorama.json).
 # Board: N x N tiles seen isometrically. Mainland where i+j <= S, lake beyond, one island for "Other".
 # Districts are wedges radiating from the tower; inside a wedge the most-reviewed games sit closest to the tower.
-import sys, json, math, pandas as pd, numpy as np
+import sys, os, json, math, pandas as pd, numpy as np
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from prices import list_prices
 df = pd.read_parquet(sys.argv[1], columns=['appID','name','release_date','positive','negative','header_image','price','genres'])
+df['price']=list_prices(sys.argv[1], df.appID, df.price)
 df['d']=pd.to_datetime(df.release_date)
 df=df.sort_values(['d','appID'],kind='stable').reset_index(drop=True)      # same order as cols.bin
 df['rev']=df.positive+df.negative; df['year']=df.d.dt.year
@@ -60,5 +63,5 @@ for di,g in enumerate(names):
     districts.append(dict(key=g,count=n,lit=int((x.rev>=10).sum()),gold=int((x.rev>=cut).sum()),ci=round(ci,2),cj=round(cj,2),board=list(bb),lots=Lg,
         pool=[card(t) for _,t in x.head(60).iterrows()]))
     print(g,n,'lots',Lg,'largest house',buildings[-1]['n'],'solo towers',sum(1 for q in buildings if q['d']==di and q['n']==1))
-json.dump(dict(N=N,S=S,tower=[TI,TJ],stadium=list(STAD),ground=ground,districts=districts,buildings=buildings,total=len(df)),open(sys.argv[2],'w'),ensure_ascii=False,separators=(',',':'))
+json.dump(dict(N=N,S=S,tower=[TI,TJ],stadium=list(STAD),ground=ground,districts=districts,buildings=buildings,total=len(df)),open(sys.argv[2],'w',encoding='utf-8'),ensure_ascii=False,separators=(',',':'))
 import os; print(len(buildings),'buildings',os.path.getsize(sys.argv[2])//1024,'KB')

@@ -13,7 +13,7 @@ An interactive, hand-drawn city built from 124,146 Steam games. Desktop browsers
 The site has three parts:
 
 1. **Timeline (the opening)**: scroll down and a hot-air balloon carries you from 1997 to 2026 while the city is built one year at a time.
-2. **Toronto map (explore and compare)**: the whole city turns into a rotatable map of Toronto, with one neighbourhood per game genre. You can filter, switch lenses, find similar games, and build a reference group to compare games against.
+2. **Game Tag Atlas**. Each pavilion represents a tag. The horizontal axis shows the year-adjusted share reaching 500 reviews. The vertical axis shows the share of 2018–2024 releases that came out in 2022–2024. Nearby pavilions form blocks of up to 16. Long ridges and a waterfront shelf set the grade. Dirt, brick and slate footpaths follow the ground to openings in the curb. Each pavilion has one map label that changes style on hover or selection. Select a pavilion to see its survey point, related tags and game covers sized by review count or positive reviews. “Original districts” opens the Toronto map.
 3. **Data and methods** (`data.html`): charts for the headline numbers, how each number is computed, what this data cannot tell you, and a CSV download for every table.
 
 | Timeline | The whole map | One district |
@@ -34,7 +34,7 @@ The site has three parts:
 | A building on the map | One or more games: the better known a game is, the closer it sits to the centre and the more likely it gets a tower of its own; small houses at the edge hold hundreds each |
 | A billboard | Cycles through the district's games, better-known ones more often; click it to get a handful of games to pick from |
 
-Genres and districts:
+Windows and years in the table above refer to the opening timeline. The billboards, building rings and place names below belong to the original Toronto districts.
 
 | Genre | District |
 | --- | --- |
@@ -64,7 +64,8 @@ If you changed the code and don't see the change, force-reload with Ctrl+Shift+R
 
 - **Timeline**: scroll to move forward; toggle EN / 中文 at the top right; search for a game to find its window; or show only the gold 1%.
 - **Entering the map**: scroll to the panorama and click "Walk into the districts", or click "Go to the map" at the top right at any time.
-- **Map**: drag to pan, scroll to zoom, `Q` / `E` or the round buttons to rotate (90° per step, four orientations). Click a district, billboard or building to see the games inside; click a game to open its detail card.
+- **Tag atlas** supports dragging, scrolling and pinch zoom. Curved streets link clusters of pavilions to open courtyards. Lamp groups follow curbs, and benches and reeds occupy waterfront sites. Category labels grow more numerous towards street level. Hover over a block to list its pavilions and Steam tags. At street scale the numbered markers follow the same order as the list. On a touchscreen, tap open ground in a block to open its directory. Select a name, pavilion or numbered group to explore. Select a paved footpath to enter. After selecting a pavilion, follow its white main-street routes to explore shared games. Neighbours can connect directly through a shared courtyard. A shared section offers a choice of destinations. Leave a block with the map button or Escape to keep the current camera. The motion control pauses street animals, the balloon, clouds and moving shadows.
+- **Original districts** supports `Q` / `E` rotation, billboards and the following filters and comparison tools.
 - **Lenses**: three buttons along the top. "Attention" is the city as is; "Well rated" rings buildings that hold games with well-supported positive reviews; "Hidden gems" rings well-reviewed games that have few reviews. Buildings never move, they only get ringed.
 - **Filters**: price, release year, play modes, languages, platforms, and tags (up to three). With a filter on, every building and district shows "N of M match".
 - **Billboards**: three ways to draw games — "Best known", "Hidden gems" and "Anything" — all of which respect the current filter.

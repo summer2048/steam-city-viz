@@ -4,8 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>City of Steam</title>
-<meta name="description" content="A hand-drawn city where every window is ten Steam games — and only the lit ones have players.">
-<link rel="stylesheet" href="css/city.css?v=20261113a">
+<meta name="description" content="A hand-drawn city where every window is ten Steam games — and a window is lit only when its games have 10 or more reviews.">
+<link rel="stylesheet" href="css/city.css?v=20261114a">
+<link rel="stylesheet" href="css/tag-atlas.css">
 </head>
 <body>
 <canvas id="c"></canvas>
@@ -33,8 +34,37 @@
 </div>
 <button id="enter"></button>
 
+<section id="tag-atlas" hidden aria-labelledby="atlas-heading" data-view="overview">
+  <aside class="atlas-rail">
+    <nav class="atlas-nav"><button type="button" data-do="exit"></button><button class="atlas-legacy-mobile" type="button" data-do="legacy"></button><button type="button" data-do="language"></button></nav>
+    <p class="atlas-period"></p><h1 class="atlas-heading" id="atlas-heading"></h1>
+    <div class="atlas-search"><input class="atlas-query" type="search" autocomplete="off" spellcheck="false"><div class="atlas-results"></div></div>
+    <section class="atlas-peek" hidden></section>
+    <div class="atlas-panel"></div>
+    <footer class="atlas-footer"><button type="button" data-do="legacy"></button></footer>
+  </aside>
+  <div class="atlas-map">
+    <div class="atlas-map-head"><span class="atlas-y"></span><span class="atlas-help"></span></div>
+    <div class="atlas-viewport">
+      <canvas class="atlas-canvas" tabindex="0"></canvas><canvas class="atlas-sky" aria-hidden="true"></canvas>
+      <button class="atlas-exit-block" type="button" data-do="clear-block" hidden></button>
+      <button class="atlas-motion" type="button" data-do="motion"></button>
+      <section class="atlas-route-choices" hidden></section>
+    </div>
+    <div class="atlas-map-foot"><span class="atlas-x"></span><div class="atlas-tools"><button type="button" data-do="minus">−</button><output class="atlas-zoom-level">1×</output><button type="button" data-do="plus">+</button><button type="button" data-do="home"></button></div></div>
+  </div>
+</section>
 <div id="part2">
-  <button id="p2-back"></button>
+  <div id="fbar">
+    <button id="p2-back"></button>
+    <div id="msearch"><input id="mq" type="search" autocomplete="off" spellcheck="false"><ul id="msug"></ul></div>
+    <div id="lens" role="group"></div>
+    <button id="fbtn" class="bar-btn"></button>
+    <button id="cmpbtn" class="bar-btn"></button>
+    <button id="sharebtn" class="bar-btn"></button>
+    <a id="datalink" class="bar-btn" href="data.html"></a>
+  </div>
+  <div id="fpop"></div>
   <p id="p2-post"></p>
   <div id="p2-turn"><button id="p2-left" aria-label="turn left">⟲</button><button id="p2-right" aria-label="turn right">⟳</button><span></span></div>
   <aside id="guide"></aside>
@@ -49,14 +79,17 @@
     <h3 id="card-name"></h3>
     <p id="card-meta"></p>
     <p id="card-note"></p>
+    <div id="card-extra"></div>
     <a id="card-link" target="_blank" rel="noopener">在 Steam 查看 ↗</a>
   </div>
 </aside>
 
 <div id="lang" role="group" aria-label="Language"><button data-lang="en">EN</button><button data-lang="zh">中文</button></div>
 <button id="skip"></button>
+<button id="direct"></button>
+<a id="datatop" href="data.html"></a>
 <footer id="credit">数据：FronkonGames / steam-games-dataset · 封面版权归各发行商所有 · 非官方作品</footer>
 <main id="scroll" aria-hidden="true"></main>
-<script type="module" src="js/city.js?v=20261113b"></script>
+<script type="module" src="js/city.js?v=tag-atlas-1"></script>
 </body>
 </html>

@@ -2,8 +2,11 @@
 import sys, os, io, json, numpy as np, pandas as pd, requests, concurrent.futures as cf
 from PIL import Image
 pq, work, out = sys.argv[1:4]
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from prices import list_prices
 cols=['appID','name','release_date','price','positive','negative','genres','header_image','estimated_owners']
 df = pd.read_parquet(pq, columns=cols)
+df['price']=list_prices(pq, df.appID, df.price)   # list price, not the sale price of the crawl day (needs games.csv beside the parquet)
 df['d']=pd.to_datetime(df.release_date)
 df=df.sort_values(['d','appID'],kind='stable').reset_index(drop=True)   # same order as fetch_thumbs
 N=len(df)
@@ -101,12 +104,12 @@ stats=dict(total=N,totalReviews=tot,top1Count=int(ntop),top1Share=float(srt[:nto
   missingImages=int((~ok).sum()),top=[dict(name=df.name[i],rev=int(rev[i])) for i in order[:5]],
   top10Share=float(srt[:10].sum()/tot))
 json.dump(dict(n=N,columns=meta,stats=stats,lod0=dict(cols=256,tw=8,th=4,size=2048),lod1=dict(cols=64,tw=64,th=30,size=4096),
-  lod2=dict(big=BIG,size=4096)),open(os.path.join(out,'meta.json'),'w'),ensure_ascii=False)
+  lod2=dict(big=BIG,size=4096)),open(os.path.join(out,'meta.json'),'w',encoding='utf-8'),ensure_ascii=False)
 PFX='https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/'
 hdr={}
 for i,(u,a) in enumerate(zip(df.header_image,df.appID)):
     p=u.split('?')[0]
     if p!=f'{PFX}{a}/header.jpg': hdr[i]=p[len(PFX):] if p.startswith(PFX) else p
-json.dump(dict(names=df.name.fillna('').tolist(),hdr=hdr),open(os.path.join(out,'names.json'),'w'),ensure_ascii=False,separators=(',',':'))
+json.dump(dict(names=df.name.fillna('').tolist(),hdr=hdr),open(os.path.join(out,'names.json'),'w',encoding='utf-8'),ensure_ascii=False,separators=(',',':'))
 print(json.dumps(stats,ensure_ascii=False)[:1800]); print('lod1',len(sel1),'lod2',len(sel2))
 for f in os.listdir(out): print(f, os.path.getsize(os.path.join(out,f))//1024,'KB')

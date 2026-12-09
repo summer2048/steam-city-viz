@@ -1,6 +1,8 @@
 // 蒸汽之城 — part 1: the scroll-driven timeline. Drawing helpers live in draw.js, part 2 in districts.js.
 import { $, lerp, ramp, PAPER_C, CH, WW, WH, GAP, WIN, SS, TOP, CW, INK, L, WASH, blob, buildBlock, clamp, drawBalloon, drawCrane, eraOf, fmt, lamp, lang, makeCloud, makeHills, makePaper, makeRipples, makeSkyline, rline, rng, rpoly, setLang, smooth, tr, tree, wash } from './draw.js';
-import { createDistricts } from './districts.js?v=20261113b';
+import { createDistricts } from './districts.js?v=20261114a';
+import { x } from './explore.js?v=20261114a';
+import { createTagAtlas } from './tag-atlas.js';
 
 // ------------------------------------------------------------ main
 async function main() {
@@ -56,7 +58,8 @@ async function main() {
     $('#title h1').textContent = t.title; $('#title-sub').innerHTML = t.sub(fmt(data.total)); hint.textContent = t.hint;
     $('#l-dark').textContent = t.lDark; $('#l-lit').textContent = t.lLit; $('#l-gold').textContent = t.lGold; $('#l-unit').textContent = t.unit;
     $('#gold').textContent = goldOnly ? t.goldOff : t.goldOn; q.placeholder = t.qIdle; $('#enter').textContent = t.enter + ' →'; districts.relang();
-    $('#skip').textContent = t.skip; $('#credit').textContent = t.credit; $('#card-link').textContent = t.steam;
+    $('#skip').textContent = t.skip; $('#direct').textContent = x().direct; $('#datatop').textContent = x().dataShort; $('#credit').textContent = t.credit; $('#card-link').textContent = t.steam;
+    tagAtlas.relang();
     for (const b of document.querySelectorAll('#lang button')) b.classList.toggle('on', b.dataset.lang === lang);
     fontFamily = getComputedStyle(document.body).fontFamily;
     if (lastCard) openCard(lastCard, true);
@@ -72,13 +75,36 @@ async function main() {
     const bits = [t.year(c.year), c.rev ? t.reviews(fmt(c.rev)) : t.noReviews]; if (c.rev >= 10) bits.push(t.positive(c.pos)); bits.push(c.price ? `$${c.price.toFixed(2)}` : t.free);
     $('#card-meta').textContent = bits.join(' · '); $('#card-note').textContent = c.tier === undefined ? '' : [t.noteDark, t.noteLit, t.noteGold][c.tier];
     $('#card-link').href = `https://store.steampowered.com/app/${c.appid}`; card.classList.add('on');
+    if (!keep || c.i !== undefined) districts.cardExtra(mode === 'districts' ? c : {}); // tags, standing and actions: filled in by the map, which holds that data
   }
   $('#card-close').addEventListener('click', () => card.classList.remove('on'));
   // part 2 takes over the same canvas; scrolling is parked while you are in the districts
   let mode = 'story';
   const districts = createDistricts({ cv, g, openCard, closeCard: () => card.classList.remove('on'), getMouse: () => mouse, onExit: () => { mode = 'story'; document.body.classList.remove('part2'); } });
-  enter.addEventListener('click', async () => { card.classList.remove('on'); await districts.enter(); mode = 'districts'; document.body.classList.add('part2'); });
-  if (location.hash === '#map') setTimeout(() => enter.click()); // shortcut straight to the map, for development
+  const showLegacy = async () => {
+    tagAtlas.stop(); card.classList.remove('on'); mode = 'districts'; document.body.classList.add('part2');
+    await districts.enter();
+  };
+  const tagAtlas = createTagAtlas({
+    onExit: () => { tagAtlas.stop(); mode = 'story'; document.body.classList.remove('part2'); history.replaceState(null, '', location.pathname + location.search); },
+    onLegacy: () => { history.replaceState(null, '', location.pathname + location.search + '#map?view=districts'); showLegacy(); },
+  });
+  enter.addEventListener('click', () => { card.classList.remove('on'); mode = 'tags'; document.body.classList.add('part2'); tagAtlas.enter(); });
+  function routeMap() {
+    const hash = location.hash;
+    if (!hash.startsWith('#map')) {
+      if (mode === 'districts') districts.exit();
+      if (mode === 'tags') tagAtlas.stop();
+      mode = 'story'; document.body.classList.remove('part2'); return;
+    }
+    const params = new URLSearchParams(hash.split('?')[1] || '');
+    if (mode === 'districts') { districts.exit(); history.replaceState(null, '', location.pathname + location.search + hash); }
+    const legacy = [...params.keys()].some(key => !['tag', 'with', 'area'].includes(key));
+    if (legacy) showLegacy(); else enter.click();
+  }
+  if (location.hash.startsWith('#map')) setTimeout(routeMap);
+  addEventListener('hashchange', routeMap);
+  $('#direct').addEventListener('click', () => enter.click());
   $('#gold').addEventListener('click', (e) => { goldOnly = !goldOnly; e.currentTarget.classList.toggle('on', goldOnly); e.currentTarget.textContent = goldOnly ? tr().goldOff : tr().goldOn; });
   $('#skip').addEventListener('click', () => scrollTo({ top: (document.documentElement.scrollHeight - innerHeight) * 0.97, behavior: 'instant' }));
 
@@ -122,6 +148,7 @@ async function main() {
 
   // ---- frame
   function frame(now) {
+    if (mode === 'tags') { requestAnimationFrame(frame); return; }
     if (mode === 'districts') { districts.draw(now); requestAnimationFrame(frame); return; }
     const t = now / 1000;
     p = reduce ? pT : lerp(p, pT, 0.085); if (Math.abs(p - pT) < 1e-5) p = pT;
