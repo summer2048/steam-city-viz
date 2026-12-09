@@ -9,7 +9,16 @@ const bends=(a,b)=>Math.min((a-b+4)%4,(b-a+4)%4);
 export function streetNetwork(nav){
   const index=new Map(nav.roads.map(([u,v],i)=>[cellKey(u,v),i]));
   const neighbours=nav.roads.map(([u,v])=>directions.map(([a,b])=>index.get(cellKey(u+a,v+b))??-1));
-  const walks=new Map(Object.entries(nav.entrances).map(([id,e])=>[id,e.walk.map(mapGround)]));
+  const roadPoints=nav.roads.map(mapGround);
+  for(const [index,du,dv] of nav.curveGuides||[]){
+    const [u,v,h]=nav.roads[index];
+    roadPoints[index]=mapGround([u+du,v+dv,h]);
+  }
+  const walks=new Map(Object.entries(nav.entrances).map(([id,e])=>{
+    const points=e.walk.map(mapGround);
+    points[points.length-1]=roadPoints[e.gate];
+    return [id,points];
+  }));
   let cachedGate=-1,cachedHeading=-1,parents,cost;
 
   function buildTree(gate,entry){
@@ -60,7 +69,7 @@ export function streetNetwork(nav){
       }
       if(state<0)throw Error('Unreachable road entrance '+id);
       const street=[];
-      for(let k=state; k!==-1; k=parents[k])street.push(mapGround(nav.roads[Math.floor(k/4)]));
+      for(let k=state; k!==-1; k=parents[k])street.push(roadPoints[Math.floor(k/4)]);
       street.reverse();
       const streetStart=start.length-1,streetEnd=streetStart+street.length-1;
       return {id,count,streetStart,streetEnd,points:[...start.slice(0,-1),...street,...end.slice(0,-1).reverse()]};

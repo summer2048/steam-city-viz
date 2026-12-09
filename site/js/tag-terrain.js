@@ -8,21 +8,27 @@ attribute vec2 aUV;
 attribute float aLight;
 uniform vec2 focus;
 uniform vec2 clipScale;
+uniform vec4 groundBounds;
+varying vec2 washUV;
 varying vec2 uv;
 varying float light;
 void main(){
   vec2 projected=vec2(aWorld.x,aWorld.y-aWorld.z);
   gl_Position=vec4((projected-focus)*clipScale,0.,1.);
   uv=aUV;light=aLight;
+  washUV=(projected-groundBounds.xy)/groundBounds.zw;
 }`;
 const fragmentShader=`
-precision mediump float;
+precision highp float;
 uniform sampler2D sheet;
+uniform sampler2D wash;
+varying vec2 washUV;
 varying vec2 uv;
 varying float light;
 void main(){
   vec4 col=uv.x<0. ? vec4(.47,.49,.45,1.) : texture2D(sheet,uv);
-  gl_FragColor=vec4(col.rgb*light,col.a);
+  vec4 ground=texture2D(wash,washUV);
+  gl_FragColor=vec4(col.rgb*light*ground.rgb*(255./128.),col.a*ground.a);
 }`;
 const project=(u,v)=>[64*(u-v),32*(u+v)];
 const key=(u,v)=>u+','+v;
@@ -64,7 +70,7 @@ function buffers(gl,atlas,mesh,tileImage){
     const [tx,ty]=mesh.materials[[n,kind,a,b].join('/')+(lane?'/'+lane:'')];
     // Nudge the material UVs inward to avoid filtering transparent corners on shared edges.
     const uv=cellUV.map(([i,j])=>[(tx+64+(i-64)*.955)/tileImage.width,(ty+32+(j-32)*.955)/tileImage.height]);
-    const shade=(du,dv)=>clamp(1+.015*du+.008*dv,.77,1.20);
+    const shade=(du,dv)=>clamp(1+.004*du+.0025*dv,.92,1.08);
     emitQuad(target,p,uv,[shade(elev[1]-elev[0],elev[2]-elev[1]),shade(elev[2]-elev[3],elev[3]-elev[0])]);return p;
   }
   for(const [u,v,n,kind,raised,lane=0] of mesh.cells){
@@ -89,7 +95,7 @@ function buffers(gl,atlas,mesh,tileImage){
 }
 
 export function createTerrain(atlas,invalidate){
-  let state='idle',surface,gl,program,parts,groundTexture,world,uv,light,origin,scale,previous='';
+  let state='idle',surface,gl,program,parts,groundTexture,washTexture,world,uv,light,origin,scale,previous='';
   function texture(img){
     const t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
@@ -103,12 +109,15 @@ export function createTerrain(atlas,invalidate){
     surface.addEventListener('webglcontextlost',e=>{e.preventDefault();state='fallback';invalidate();});
     surface.addEventListener('webglcontextrestored',()=>{state='idle';previous='';invalidate();});
     try{
-      const [mesh,tile]=await Promise.all([fetch(base+atlas.terrain.mesh).then(r=>{if(!r.ok)throw Error(r.status);return r.json();}),image('mesh-materials.webp')]);
-      program=makeProgram(gl);gl.useProgram(program);groundTexture=texture(tile);
+      const [mesh,tile,wash]=await Promise.all([fetch(base+atlas.terrain.mesh).then(r=>{if(!r.ok)throw Error(r.status);return r.json();}),image('mesh-materials.webp'),image(atlas.terrain.groundWash)]);
+      if(Math.max(tile.width,tile.height,wash.width,wash.height)>gl.getParameter(gl.MAX_TEXTURE_SIZE))throw Error('Ground sheet exceeds the device texture limit');
+      program=makeProgram(gl);gl.useProgram(program);groundTexture=texture(tile);washTexture=texture(wash);
       parts=buffers(gl,atlas,mesh,tile);
       world=gl.getAttribLocation(program,'aWorld');uv=gl.getAttribLocation(program,'aUV');light=gl.getAttribLocation(program,'aLight');
       origin=gl.getUniformLocation(program,'focus');scale=gl.getUniformLocation(program,'clipScale');
       gl.uniform1i(gl.getUniformLocation(program,'sheet'),0);
+      gl.uniform1i(gl.getUniformLocation(program,'wash'),1);
+      gl.uniform4f(gl.getUniformLocation(program,'groundBounds'),...atlas.terrain.bounds);
       gl.enable(gl.BLEND);gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
       for(const attr of [world,uv,light])gl.enableVertexAttribArray(attr);
       state='ready';invalidate();
@@ -122,8 +131,10 @@ export function createTerrain(atlas,invalidate){
     if(surface.width!==w||surface.height!==h){surface.width=w;surface.height=h;}
     gl.viewport(0,0,w,h);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);
     gl.useProgram(program);gl.uniform2f(origin,...focus);gl.uniform2f(scale,2*s/width,-2*s/height);
+    gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,washTexture);
+    gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,groundTexture);
     for(const part of parts){
-      gl.bindTexture(gl.TEXTURE_2D,groundTexture);gl.bindBuffer(gl.ARRAY_BUFFER,part.buffer);
+      gl.bindBuffer(gl.ARRAY_BUFFER,part.buffer);
       gl.vertexAttribPointer(world,3,gl.FLOAT,false,24,0);gl.vertexAttribPointer(uv,2,gl.FLOAT,false,24,12);gl.vertexAttribPointer(light,1,gl.FLOAT,false,24,20);
       gl.drawArrays(gl.TRIANGLES,0,part.n);
     }

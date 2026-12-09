@@ -6,7 +6,10 @@ from random import Random
 from tag_footprints import SPAN
 
 import numpy as np
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFilter
+
+# Neutral reflectance of the painted detail sheet. The landscape wash supplies local colour.
+MEADOW=(165,178,146)
 
 # Name, base pigment, layout, grain source. Each source is a registered hand-painted ground tile.
 PROFILES=[
@@ -27,14 +30,13 @@ def number(family,u,v):
 def field(u,v):
     return .54*sin(u*.137+v*.094)+.30*cos(v*.26-u*.09)+.16*sin(v*.21+u*.32)
 
-def choose(u,v,era,near,core):
+def choose(u,v,era,near,core,streetside):
     bu,bv=u//SPAN,v//SPAN
     district=(bu*37+bv*71)%17
-    edge=min(u%SPAN-2,v%SPAN-2,SPAN-1-u%SPAN,SPAN-1-v%SPAN)
     f=field(u,v)
     if not core:
         pool=(3,6,8,4) if f<.25 else (0,5,1,6)
-    elif edge in (0,1):
+    elif streetside:
         pool=((18,12,15,16,19),(13,14,16,20,12),(24,25,26,27,29))[era]
         i=(district+(u//12 if v%SPAN in (2,3) else v//12))%len(pool)
         return number(pool[i],u,v)
@@ -140,7 +142,7 @@ def swatch(index):
     return np.asarray(im)
 
 @lru_cache(None)
-def lane_mask(edges):
+def lane_mask(edges,radius=.205):
     # Distance is measured in the square ground plane. Adjacent diamonds then
     # meet at the same width and tangent, including on bends and at junctions.
     yy,xx=np.indices((64,128))
@@ -159,7 +161,7 @@ def lane_mask(edges):
         for start,end in zip([a,*curve],[*curve,b]):segment(start,end)
     else:
         for port in ports:segment(port,np.zeros(2))
-    coverage=np.clip((.205-distance)/.038,0,1)
+    coverage=np.clip((radius-distance)/.038,0,1)
     return Image.fromarray(np.uint8(255*coverage))
 
 class Surfaces:
@@ -167,8 +169,29 @@ class Surfaces:
         self.images=images
     def footpath(self,ground,code):
         era,edges=divmod(code,16)
-        paving=self.tile(100+4*(7,13,29)[era]+(ground-100)%4)
-        return Image.composite(paving,self.tile(ground),lane_mask(edges))
+        paving=self.tile(100+4*(7,13,29)[era]+(ground-16)%4)
+        return Image.composite(paving,self.painted(ground),lane_mask(edges))
+
+    @lru_cache(None)
+    def painted(self,n):
+        # The generated material contributes small brush marks; the original swatch
+        # supplies the engraved pattern. Both share the landscape's continuous pigment.
+        family,local=divmod(n-16,27);motif,condition=divmod(local,3)
+        profiles=((8,8,7,6,10,7,7,4,8),(2,10,4,3,2,9,10,4,5),
+                  (5,1,0,11,3,0,1,5,4),(7,7,8,13,8,24,24,29,17),
+                  (14,12,16,22,28,0,18,15,17))
+        under=self.tile(100+4*profiles[family][motif]+condition)
+        raw=np.asarray(self.images[f'G{n:03}'],dtype=float)
+        base=np.asarray(under,dtype=float)
+        yy,xx=np.indices((64,128))
+        edge=1-abs((xx+.5-64)/64)-abs((yy+.5-32)/32)
+        weights=np.clip(edge/.18,0,1)*raw[:,:,3]/255
+        paper=np.median(base[edge>.18,:3],axis=0)
+        blurred=self.images[f'G{n:03}'].convert('RGB').filter(ImageFilter.GaussianBlur(2.2))
+        ink=np.clip(raw[:,:,:3]-np.asarray(blurred),-38,38)
+        pigment=((174,170,151) if family==4 else (161,173,145) if family==1 else MEADOW)
+        rgb=np.array(pigment)+.88*(base[:,:,:3]-paper)+(.29*weights)[:,:,None]*ink
+        return Image.fromarray(np.dstack((np.clip(rgb,0,255),base[:,:,3])).astype('uint8'))
 
     @lru_cache(None)
     def tile(self,n):

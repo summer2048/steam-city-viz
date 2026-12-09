@@ -1,5 +1,6 @@
 import {drawBalloon,makeCloud} from './draw.js';
 import {mapGround} from './tag-routes.js';
+import {createSea} from './tag-sea.js';
 
 const tau=2*Math.PI;
 const clamp=(n,lo,hi)=>Math.min(hi,Math.max(lo,n));
@@ -64,21 +65,28 @@ export function solarMatrix(time){
   return [(-.2064-.025*dx)/det,(-.006-.025*dy)/det,(.473+.86*dx)/det,(.01375+.86*dy)/det];
 }
 
-export function cityLife(sky,nav,objects,request){
+export function cityLife(sky,nav,objects,request,landscape=null,bounds=null){
   const walkers=makeWalkers(nav.animals);
   const skyContext=sky.getContext('2d'),clouds=[makeCloud(1),makeCloud(2),makeCloud(3)];
   const shadows=document.createElement('canvas'),cg=shadows.getContext('2d');
   const sheet=new Image();sheet.onload=request;sheet.src='data/tag-atlas/mesh-shadows.webp';
   const media=matchMedia('(prefers-reduced-motion: reduce)');
-  let enabled=!media.matches,active=false,time=0,last=0,timer=0,prevLight=-1,view=null,shadowKey='';
+  let enabled=!media.matches,active=false,time=0,last=0,timer=0,prevLight=-1,view=null,shadowKey='',sunKey='';
+  // Boats, sea animals, swells and the islet colonies sit under the clouds; birds in flight between clouds and balloon.
+  const sea=landscape&&bounds?createSea(landscape,bounds,()=>skyPaint(),objects):null;
   function skyPaint(){
     if(!view)return;
     const {w,h,ratio,focus,s,zoom}=view;
     if(sky.width!==Math.round(w*ratio)||sky.height!==Math.round(h*ratio)){sky.width=Math.round(w*ratio);sky.height=Math.round(h*ratio);}
     const g=skyContext;g.setTransform(ratio,0,0,ratio,0,0);g.clearRect(0,0,w,h);
-    const angle=sunAngle(time),sunX=50+33*Math.sin(angle),sunY=48-24*Math.cos(angle);
-    sky.parentElement.style.setProperty('--sun-x',sunX.toFixed(2)+'%');
-    sky.parentElement.style.setProperty('--sun-y',sunY.toFixed(2)+'%');
+    const angle=sunAngle(time),sunX=(50+33*Math.sin(angle)).toFixed(2),sunY=(48-24*Math.cos(angle)).toFixed(2);
+    // The sky repaints on every camera frame; restyle the viewport only when the sun has moved.
+    if(sunKey!==sunX+'/'+sunY){
+      sunKey=sunX+'/'+sunY;
+      sky.parentElement.style.setProperty('--sun-x',sunX+'%');
+      sky.parentElement.style.setProperty('--sun-y',sunY+'%');
+    }
+    sea?.paint(g,view,time);
     const parallax=focus[0]*s*.09,drift=time*.006;
     for(let i=0;i<3;i++){
       const size=Math.min(w*.27,183)*(1+i*.14),x=wrap(.13+i*.41+drift*(.55+i*.13)-parallax/(w+size))*(w+size)-size;
@@ -86,6 +94,7 @@ export function cityLife(sky,nav,objects,request){
       g.globalAlpha=zoom<2?.45:.22;g.drawImage(clouds[i],x,y,size,size*.36);
     }
     g.globalAlpha=1;
+    sea?.gulls(g,view,time);
     const x=wrap(.26+time*.0037-parallax/(w+100))*(w+100)-45;
     const y=h*.105+9*Math.sin(time*.30)+6*Math.cos(time*.12);
     const size=clamp(w/1150,.47,.80)*(zoom<2?1:.76);
@@ -132,8 +141,8 @@ export function cityLife(sky,nav,objects,request){
     }
     g.drawImage(shadows,0,0,w,h);
   }
-  return {enabled:()=>enabled,setMotion,start(){active=true;run();},stop(){active=false;clearTimeout(timer);last=0;},
-    view(w,h,ratio,focus,s,zoom,travelling=false){const fresh=!view||view.w!==w||view.h!==h||view.s!==s||view.focus!==focus;view={w,h,ratio,focus,s,zoom};if(fresh&&!travelling)skyPaint();},
+  return {elapsed:()=>time,enabled:()=>enabled,setMotion,start(){active=true;run();},stop(){active=false;clearTimeout(timer);last=0;},
+    view(w,h,ratio,focus,s,zoom,travelling=false){const fresh=!view||view.w!==w||view.h!==h||view.s!==s||view.focus!==focus;view={w,h,ratio,focus,s,zoom};if(fresh)skyPaint();},
     animals:()=>walkers.map(w=>w(time)).sort((a,b)=>a.depth-b.depth),shadowsLayer,
     onPreference(fn){media.addEventListener('change',event=>{setMotion(!event.matches);fn(enabled);});}};
 }

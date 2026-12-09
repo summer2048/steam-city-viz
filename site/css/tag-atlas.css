@@ -1,5 +1,5 @@
 #tag-atlas[hidden]{display:none}
-body.tag-mode #lang,body.tag-mode #c,body.tag-mode #part2,body.tag-mode #tip{display:none}
+body.tag-mode #c,body.tag-mode #part2,body.tag-mode #tip{display:none}
 #tag-atlas{
   --atlas-ink:#213d35;--atlas-paper:#f7f2e6;--atlas-line:#c6c7b6;--atlas-rust:#975436;
   position:fixed;inset:0;z-index:6;display:grid;grid-template-columns:clamp(250px,23vw,330px) minmax(0,1fr);
@@ -12,10 +12,9 @@ body.tag-mode #lang,body.tag-mode #c,body.tag-mode #part2,body.tag-mode #tip{dis
 #tag-atlas button:focus-visible,#tag-atlas input:focus-visible,#tag-atlas select:focus-visible,#tag-atlas canvas:focus-visible{outline:2px solid #b55d36;outline-offset:2px}
 #tag-atlas b,#tag-atlas strong{color:inherit}
 .atlas-rail{position:relative;z-index:2;min-width:0;min-height:0;display:flex;flex-direction:column;padding:20px clamp(15px,1.65vw,27px) 13px;background:linear-gradient(135deg,#fbf7ec,#f3ecdd);border-right:1px solid #9aab99;box-shadow:5px 0 28px #34544312}
-.atlas-nav,.atlas-footer,.atlas-pages,.atlas-lib-head,.atlas-tools{display:flex;align-items:center;justify-content:space-between;gap:8px}
-#tag-atlas .atlas-nav button,#tag-atlas .atlas-footer button,#tag-atlas .atlas-back{font-size:12px;color:#4d6659}
+.atlas-nav,.atlas-pages,.atlas-lib-head,.atlas-tools{display:flex;align-items:center;justify-content:space-between;gap:8px}
+#tag-atlas .atlas-nav button,#tag-atlas .atlas-back{font-size:12px;color:#4d6659}
 .atlas-nav{padding-bottom:17px;border-bottom:1px solid var(--atlas-line)}
-.atlas-legacy-mobile{display:none}
 .atlas-relation-title{display:flex;align-items:baseline;justify-content:space-between}
 #tag-atlas .atlas-relation-title button{font-weight:400;font-size:11px;color:#815139}
 .atlas-period{margin:20px 0 4px;letter-spacing:.07em;font-size:11px;color:#687363;text-transform:uppercase}
@@ -65,23 +64,22 @@ body.tag-mode #lang,body.tag-mode #c,body.tag-mode #part2,body.tag-mode #tip{dis
 .atlas-majors{display:flex;flex-wrap:wrap;gap:5px;margin:5px 0 7px}
 #tag-atlas .atlas-majors button,#tag-atlas .atlas-block-link{font-size:11px;border:1px solid #b7bcaa;border-radius:4px;padding:3px 7px;background:#f4f0df}
 #tag-atlas .atlas-majors button:hover,#tag-atlas .atlas-block-link:hover{background:#e2e7d5}
-.atlas-footer{padding-top:10px;border-top:1px solid var(--atlas-line)}
 .atlas-map{position:relative;display:flex;flex-direction:column;min-width:0;min-height:0;background:radial-gradient(ellipse at 34% 30%,#ecf1db 0%,#d5e3d5 44%,#c2d8ce 76%,#b4cfc5 100%)}
 .atlas-map::before{content:"";position:absolute;inset:0;pointer-events:none;opacity:.2;background-image:radial-gradient(#789483 .7px,transparent .8px);background-size:7px 7px}
 .atlas-map-head,.atlas-map-foot{position:relative;display:flex;justify-content:space-between;align-items:center;gap:10px;padding:15px 22px;color:#405e51;flex:none;font-size:12px;letter-spacing:.025em}
 .atlas-map-head{align-items:flex-start}.atlas-map-head .atlas-help{font-size:11px;opacity:.78}
 .atlas-map-head .atlas-help.active{color:#723b21;font-weight:600;opacity:1}
-.atlas-viewport{position:relative;flex:1;min-height:0;margin:0 15px 0 8px;border-bottom:1px solid #829b89;border-left:1px solid #829b8980}
+.atlas-viewport{--atlas-ruler-width:52px;position:relative;flex:1;min-height:0;margin:0 15px 0 8px;border-bottom:1px solid #829b89;border-left:1px solid #829b8980}
 #tag-atlas canvas{width:100%;height:100%;inset:0;position:absolute;touch-action:none;cursor:grab}
-#tag-atlas .atlas-sky{pointer-events:none}
+#tag-atlas .atlas-sky{pointer-events:none;clip-path:inset(0 0 26px var(--atlas-ruler-width))}
 #tag-atlas .atlas-exit-block,#tag-atlas .atlas-motion{position:absolute;top:9px;display:flex;align-items:center;gap:8px;border-radius:5px;font-size:12px;line-height:1.3;min-height:32px;padding:6px 10px}
 #tag-atlas .atlas-exit-block[hidden]{display:none}
-#tag-atlas .atlas-exit-block{left:10px;background:#314f40;color:#fff9e8;box-shadow:0 2px 6px #20372e38;border:1px solid #264534}
+#tag-atlas .atlas-exit-block{left:calc(var(--atlas-ruler-width) + 8px);background:#314f40;color:#fff9e8;box-shadow:0 2px 6px #20372e38;border:1px solid #264534}
 .atlas-exit-block b{font-size:16px;line-height:1}
 .atlas-exit-block kbd{font:10px system-ui;border:1px solid #9faf9c;border-radius:3px;padding:1px 3px}
 #tag-atlas .atlas-motion{right:10px;background:#f8f5e9ec;color:#4c6354;border:1px solid #a9b4a2;min-height:28px;font-size:11px}
 #tag-atlas .atlas-motion::before{content:"";width:24px;height:15px;border-bottom:1px solid #9a9b7a;background:radial-gradient(circle at var(--sun-x,39%) var(--sun-y,28%),#cc903b 0 2.7px,#edce82 2.8px 3.8px,transparent 4px)}
-#tag-atlas .atlas-route-choices{position:absolute;left:10px;bottom:12px;width:min(265px,calc(100% - 20px));border:1px solid #98a48e;background:#fcf7eaff;box-shadow:0 3px 12px #29433238;border-radius:5px;padding:6px 10px;max-height:55%;overflow:auto}
+#tag-atlas .atlas-route-choices{position:absolute;left:calc(var(--atlas-ruler-width) + 8px);bottom:34px;width:min(265px,calc(100% - var(--atlas-ruler-width) - 16px));border:1px solid #98a48e;background:#fcf7eaff;box-shadow:0 3px 12px #29433238;border-radius:5px;padding:6px 10px;max-height:55%;overflow:auto}
 .atlas-route-choices header{display:flex;align-items:center;justify-content:space-between;font-size:12px;font-weight:650}
 #tag-atlas .atlas-route-choices button{padding:5px;font-size:12px}
 #tag-atlas .atlas-route-choices>button{width:100%;border-top:1px solid #dedbca}
@@ -100,23 +98,116 @@ body.tag-mode #lang,body.tag-mode #c,body.tag-mode #part2,body.tag-mode #tip{dis
 #tag-atlas .atlas-relations button{font-size:12px;padding:4px}.atlas-relations button:first-child{display:flex;justify-content:space-between;align-items:center;flex:1;gap:4px}
 .atlas-route-number{display:inline-grid;place-items:center;min-width:17px;margin-right:5px;font:600 10px/15px system-ui;border:1px solid #a5ad98;background:#fffcf2;border-radius:8px}
 .atlas-relations small{font-variant-numeric:tabular-nums;color:#815139}.atlas-relations button:hover,.atlas-relations .picked{background:#e7e8d6}
-.atlas-lib-head{border-top:1px solid var(--atlas-line);margin-top:15px}.atlas-lib-head span{font-size:12px}
-#tag-atlas .atlas-lib-head h3{margin:0;padding:9px 0;border:0}
 #tag-atlas .atlas-key select{background:transparent;border:0;border-bottom:1px solid #b4b6a3;padding:1px 3px;font-size:11px}
-#tag-atlas .atlas-inter{font-size:11px;background:#e4dfca;padding:1px 5px;margin:2px 6px 4px 0}
-.atlas-covers{position:relative;width:100%;aspect-ratio:300/175;margin:8px 0 5px;background:#d7d9c8}
-#tag-atlas .atlas-covers button{position:absolute;overflow:hidden;background:#48594e;color:white;box-shadow:inset 0 0 0 1px #efe9d5}
-.atlas-covers img{width:100%;height:100%;object-fit:cover;border:1px solid var(--atlas-paper)}
-.atlas-covers span{position:absolute;bottom:0;left:0;right:0;overflow:hidden;padding:2px 4px;background:#1c2c26b8;white-space:nowrap;text-overflow:ellipsis;font:10px/1.4 system-ui}
-.atlas-game-list{font-size:11px}.atlas-game-list summary{cursor:pointer;color:#5e705e}
-#tag-atlas .atlas-game-list button{font-size:12px}.atlas-pages{margin-top:7px;font-size:11px}.atlas-pages button{padding:1px 8px!important;font-size:16px!important}.atlas-pages button:disabled{opacity:.25}
+#tag-atlas .atlas-inter{font-size:11.5px;background:#e4dfca;border-radius:3px;padding:2px 7px}
+/* a pavilion in a list: its tag, then its building where the Chinese pavilion name used to be (tag-atlas.js namePair) */
+#tag-atlas .atlas-list button,#tag-atlas .atlas-route-choices>button{align-items:center}
+.atlas-row-icon{flex:none;width:34px;height:38px;object-fit:contain;margin:-4px 0}
+i.atlas-row-icon{display:block}
+#tag-atlas .atlas-list button>span{flex:1}
+#tag-atlas .atlas-route-choices>button{display:flex;gap:6px;justify-content:space-between}
+#tag-atlas .atlas-route-choices .atlas-row-icon{width:26px;height:29px}
+#tag-atlas .atlas-peek button{flex-direction:row;align-items:center;justify-content:space-between;gap:4px}
+#tag-atlas .atlas-peek .atlas-row-icon{width:28px;height:31px}
+/* the open pavilion as a card that drags to the Liked list (tag-atlas.js tagPanel) */
+#tag-atlas .atlas-tag-card{position:relative;margin-top:6px;padding:7px 46px 7px 8px;border:1px solid #cfd0bd;border-radius:8px;background:#fffaf0;box-shadow:0 1px 3px #2a40330f;cursor:grab;transition:border-color .15s,box-shadow .15s}
+#tag-atlas .atlas-tag-card:hover{border-color:#b2b59f;box-shadow:0 4px 12px #2a40331f}
+#tag-atlas .atlas-tag-card:active{cursor:grabbing}
+#tag-atlas .atlas-tag-card .city-like.mini{position:absolute;top:50%;right:9px;margin:0;transform:translateY(-50%);width:30px;height:30px;padding:0;display:grid;place-items:center;
+  border:1px solid #d9b9a3;border-radius:50%;background:#fffcf3;color:#975436;font-size:16px;line-height:1;cursor:pointer}
+#tag-atlas .atlas-tag-card .city-like.mini.on{background:#975436;border-color:#975436;color:#fff7ea}
+#tag-atlas .atlas-tag-card:has(.atlas-grip){padding-left:22px}
+.atlas-grip{position:absolute;left:7px;top:50%;width:8px;height:26px;transform:translateY(-50%);background:radial-gradient(circle,#8f9784 1.3px,transparent 1.7px) 0 0/4px 4.4px;opacity:.75}
+#tag-atlas .atlas-tag-card:hover .atlas-grip{opacity:1}
+/* until the first drag lands, the card nudges toward the Liked list and the hint points at it */
+#tag-atlas .atlas-tag-card.coach{border-color:#dcae8d;box-shadow:0 0 0 3px #ebc8ad55;animation:atlasNudge 3.4s ease-in-out .8s infinite}
+@keyframes atlasNudge{0%,68%,100%{transform:none}74%{transform:translateX(-10px)}80%{transform:none}86%{transform:translateX(-5px)}92%{transform:none}}
+.atlas-drag-hint{display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 6px;margin:6px 2px 9px;font-size:11.5px;color:#5d6e61}
+.atlas-drag-hint small{color:#8a9589;font-size:11px}
+.atlas-drag-arrow{font-weight:700;color:#b55d36}
+.atlas-drag-hint.coach{color:#8a4526;font-weight:600}
+.atlas-drag-hint.coach .atlas-drag-arrow{display:inline-block;animation:atlasArrow 1.3s ease-in-out infinite}
+@keyframes atlasArrow{50%{transform:translateX(-5px)}}
+@media (prefers-reduced-motion:reduce){#tag-atlas .atlas-tag-card.coach,.atlas-drag-hint.coach .atlas-drag-arrow{animation:none}}
+#tag-atlas .atlas-game-hero[draggable="true"]{cursor:grab}
+/* hovering a pavilion on the map: its basic figures (tag-atlas.js hoverCard) */
+.atlas-hovercard{position:absolute;left:0;top:0;z-index:8;width:276px;pointer-events:none;background:#fffbf0f7;border:1px solid #98a48e;border-radius:6px;
+  box-shadow:0 10px 28px #29433240;padding:10px 12px 9px;font-size:12px;line-height:1.35}
+.atlas-hovercard[hidden]{display:none}
+.atlas-hovercard header{display:flex;gap:9px;align-items:center;margin-bottom:7px;padding-bottom:7px;border-bottom:1px solid #d8d7c6}
+.atlas-hovercard header img{width:40px;height:45px;object-fit:contain;flex:none}
+.atlas-hovercard header.atlas-card-game img{width:86px;height:40px;object-fit:cover;border-radius:4px}
+.atlas-hovercard header strong{display:block;font:600 15px/1.2 Georgia,"Songti SC",serif}
+.atlas-hovercard header small{color:#66766a;font-size:11px}
+.atlas-hovercard dl{margin:0;display:grid;gap:3px}
+.atlas-hovercard dl div{display:flex;justify-content:space-between;gap:10px}
+.atlas-hovercard dt{color:#5e7161}
+.atlas-hovercard dd{margin:0;font-weight:600;text-align:right;font-variant-numeric:tabular-nums;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.atlas-hovercard dd small{font-weight:400;color:#738276}
+.atlas-card-tip{margin:7px 0 0;padding-top:6px;border-top:1px solid #e2dfcf;font-size:11px;color:#8a4526}
+#tag-atlas.carrying canvas{cursor:grabbing!important}
+.atlas-hovercard dl div.on{margin:0 -6px;padding:1px 6px;border-radius:4px;background:#f4e5d5}
+.atlas-hovercard dl div.on dt{color:#8a4526;font-weight:600}
+@media (hover:none){.atlas-hovercard,.atlas-notes{display:none}}
+/* the hover card's * terms, explained once under the map */
+.atlas-notes{flex:none;display:flex;flex-wrap:wrap;gap:1px 16px;margin:-8px 22px 11px;color:#56705f;font-size:10.5px;line-height:1.4}
+.atlas-notes b{font-weight:600;color:#405e51}
+@media(max-width:720px){.atlas-notes{display:none}}
+/* the cover wall: a selected pavilion's games, large enough to choose from (site/js/tag-atlas.js library). It sits under the
+   details in the side panel, which widens while a pavilion is open, so nothing covers the map. */
+#tag-atlas .atlas-shelf{display:flex;flex-direction:column;margin-top:14px;padding-top:11px;border-top:1px solid var(--atlas-line)}
+#tag-atlas .atlas-shelf[hidden]{display:none}
+@media(min-width:721px){
+  #tag-atlas.shelf-open{grid-template-columns:clamp(430px,40vw,620px) minmax(0,1fr)}
+  #tag-atlas.shelf-open .atlas-period{margin-top:10px}
+  #tag-atlas.shelf-open .atlas-heading{font-size:clamp(25px,2.3vw,33px);margin-bottom:11px}
+  #tag-atlas.shelf-open .atlas-panel{display:flex;flex-direction:column;padding-top:10px}
+  #tag-atlas.shelf-open .atlas-panel>*{flex:none}
+  #tag-atlas.shelf-open .atlas-panel>.atlas-shelf{flex:1 0 330px}
+  .atlas-detail-cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px;align-items:start}
+  #tag-atlas .atlas-detail-rel .atlas-relation-title{margin-top:6px}
+  .atlas-game-cols{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:18px;align-items:start}
+  .atlas-game-cols .atlas-game-hero{margin:6px 0 0}
+  #tag-atlas .atlas-game-cols h2{margin-top:2px}
+}
+.atlas-shelf-head{display:flex;align-items:center;flex-wrap:wrap;gap:5px 14px;margin:0 2px 8px}
+#tag-atlas .atlas-shelf-head h3{margin:0;padding:0;border:0;font:600 16px/1.2 Georgia,"Songti SC",serif;white-space:nowrap}
+.atlas-shelf-head h3 small{font:400 12px system-ui;color:#5e705e;margin-left:5px}
+#tag-atlas .atlas-shelf-head .atlas-tiles{margin:0}
+.atlas-covers{position:relative;flex:1;min-height:0;background:#d7d9c8;border-radius:3px;overflow:hidden}
+.atlas-tile{position:absolute;left:0;top:0;transition:left .55s cubic-bezier(.16,1,.3,1),top .55s cubic-bezier(.16,1,.3,1),width .55s cubic-bezier(.16,1,.3,1),height .55s cubic-bezier(.16,1,.3,1)}
+.atlas-tile.gone{display:none}
+.atlas-covers.enter .atlas-tile{transition:none;animation:atlasTileRise .5s cubic-bezier(.16,1,.3,1) both;animation-delay:calc(var(--k,0) * 12ms)}
+@keyframes atlasTileRise{from{opacity:0;transform:translateY(10px) scale(.96)}}
+@media (prefers-reduced-motion:reduce){.atlas-tile{transition:none}.atlas-covers.enter .atlas-tile{animation:none}}
+.atlas-covers.has .atlas-tile:not(.sel):not(:hover) img{filter:brightness(.62) saturate(.8)}
+#tag-atlas .atlas-tile>button[data-game]{position:relative;display:block;width:100%;height:100%;overflow:hidden;background:#48594e;border-radius:2px}
+.atlas-tile img{display:block;width:100%;height:100%;object-fit:cover;transition:transform .25s,filter .2s}
+.atlas-tile:hover img{transform:scale(1.03)}
+.atlas-tile .nm{position:absolute;left:0;right:0;bottom:0;padding:12px 8px 5px;background:linear-gradient(#1c2c2600,#1c2c26dd 60%);color:#fff;font:600 13px/1.25 system-ui,sans-serif;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-shadow:0 1px 2px #0008}
+.atlas-tile .nm small{font-weight:400;opacity:.8;margin-left:6px;font-size:11px}
+.atlas-tile.small .nm{font-size:11px;padding:8px 5px 3px}.atlas-tile.small .nm small{display:none}
+.atlas-tile.tiny .nm{display:none}
+.atlas-tile.sel{z-index:1}.atlas-tile.sel::after{content:"";position:absolute;inset:0;border:3px solid #e0864f;border-radius:2px;pointer-events:none;box-shadow:0 6px 18px #0005}
+#tag-atlas .atlas-tile .city-like.mini{position:absolute;top:7px;right:7px;z-index:1;margin:0;padding:0;width:30px;height:30px;display:grid;place-items:center;border:0;border-radius:50%;
+  background:#fffcf3e8;color:#975436;font-size:16px;line-height:1;box-shadow:0 1px 4px #0004;opacity:0;transition:opacity .15s}
+#tag-atlas .atlas-tile:hover .city-like.mini,#tag-atlas .atlas-tile .city-like.mini:focus-visible,#tag-atlas .atlas-tile .city-like.mini.on{opacity:1}
+#tag-atlas .atlas-tile .city-like.mini.on{background:#975436;color:#fff7ea}
+#tag-atlas .atlas-tile.tiny .city-like.mini{top:3px;right:3px;width:22px;height:22px;font-size:12px}
+@media (hover:none){#tag-atlas .atlas-tile .city-like.mini{opacity:1}}
+/* a cover under the mouse says it can be dragged */
+.atlas-drag-pill{position:absolute;left:6px;top:6px;z-index:1;padding:3px 8px;border-radius:999px;background:#fffcf3ee;color:#7d3f22;font:600 11px/1.25 system-ui,sans-serif;box-shadow:0 1px 4px #0004;opacity:0;transition:opacity .15s;pointer-events:none;white-space:nowrap}
+.atlas-tile:hover .atlas-drag-pill{opacity:1}
+.atlas-tile.small .atlas-drag-pill{font-size:10px;padding:2px 6px;left:4px;top:4px}
+.atlas-tile.tiny .atlas-drag-pill{display:none}
+#tag-atlas .atlas-tile[draggable="true"]>button[data-game]{cursor:grab}
+#tag-atlas .atlas-tile[draggable="true"]:active>button[data-game]{cursor:grabbing}
 .atlas-game-hero{display:block;width:100%;margin:15px 0 10px;border-radius:4px}.atlas-store{color:var(--atlas-rust)}
 @media(max-width:720px){
   #tag-atlas{display:flex;flex-direction:column}
   .atlas-rail{display:grid;grid-template-columns:minmax(0,1fr) minmax(155px,1fr);gap:3px 10px;padding:9px 12px 7px;border-right:0;border-bottom:1px solid var(--atlas-line)}
-  .atlas-period,.atlas-footer,.atlas-help{display:none}
+  .atlas-period,.atlas-help{display:none}
   .atlas-nav{grid-column:1/-1;padding:0 0 3px;border:0}
-  .atlas-legacy-mobile{display:inline}
   #tag-atlas .atlas-heading{font-size:23px;align-self:center;letter-spacing:-.04em;margin:0}
   .atlas-search{align-self:center}
   #tag-atlas .atlas-query{height:31px;font-size:11px;padding-top:4px;padding-bottom:4px}.atlas-search:before{top:8px}.atlas-search:after{top:19px}
@@ -134,6 +225,7 @@ body.tag-mode #lang,body.tag-mode #c,body.tag-mode #part2,body.tag-mode #tip{dis
   #tag-atlas .atlas-dense{margin-top:4px;display:flex;justify-content:space-between;align-items:center;padding:2px 6px}
   .atlas-detail-head{margin:0}.atlas-detail-head img{height:45px;width:45px}.atlas-detail-head h2{font-size:21px!important;margin:1px 0!important}
   .atlas-results{z-index:10}.atlas-map-foot .atlas-x{max-width:63%}
+  #tag-atlas .atlas-shelf .atlas-covers{flex:none;aspect-ratio:1/1}
 }
 @media(max-height:550px) and (min-width:721px){.atlas-rail{padding-top:9px}.atlas-nav{padding-bottom:5px}.atlas-period{margin:7px 0}.atlas-heading{margin-bottom:8px!important}}
 

@@ -7,7 +7,7 @@ import random
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
-from tag_footprints import SPAN, BASE_SPAN, arrange, FacadeBudget
+from tag_footprints import SPAN, BASE_SPAN, DECOR_SCALE_RANGE, arrange, FacadeBudget
 
 X_STEP, Y_STEP = 560*SPAN/BASE_SPAN, 132*SPAN/BASE_SPAN
 AUDIT_SCALE = .25
@@ -23,10 +23,6 @@ def block_key(u, v):
 
 def place(tags, sprites, images):
     return arrange(tags,sprites,images,X_STEP,Y_STEP)
-
-
-def road_cell(u,v):
-    return u%SPAN in (0,1) or v%SPAN in (0,1)
 
 
 def land_mesh(blocks, sprites):
@@ -109,19 +105,19 @@ def cast_shadow(im,anchor):
     return stamp,[-int(lo[0]),-int(lo[1])]
 
 
-def populate(blocks,land,core,occupied,sprites,images,z,paths):
+def populate(blocks,land,roads,occupied,sprites,images,z,paths):
     rng=random.Random(4178);proposals={};records=[]
     facades=FacadeBudget(blocks,sprites,images,z)
     ordered_blocks=sorted(blocks,key=lambda b:(sum(b),b))
     from tag_gardens import Gardens
-    gardens=Gardens(land,core,occupied,paths,z,sprites,facades,rng,Y_STEP)
+    gardens=Gardens(land,roads,occupied,paths,z,sprites,facades,rng,Y_STEP)
     for index,block in enumerate(ordered_blocks):
         a,b=block;group=blocks[block];code='Q'+str(index+1).zfill(2)
         for t in group:t['block']=code
         dense=len(group)>=DENSE_MIN
         rec=dict(id=code,grid=[a,b],count=len(group),dense=dense,target=1 if dense else (2.1 if len(group)<=3 else 1.55),decorScale=1.)
         records.append(rec)
-        proposals[code]=gardens.block(a,b,index)
+        proposals[code]=gardens.block(a,b,index,dense)
     # Audit the visible pixels after alpha testing and depth sorting, excluding cast shadows.
     scale=AUDIT_SCALE
     @lru_cache(None)
@@ -176,6 +172,7 @@ def populate(blocks,land,core,occupied,sprites,images,z,paths):
         b,d,r=counts(hist,i);rec.update(buildingPixels=b,decorPixels=d,areaRatio=round(r,3) if b else None,decorCount=limits[i])
     # Waterfront and connector parks belong to no building parcel. Their vegetation sits back from perimeter roads.
     selected.extend(gardens.parks(blocks))
+    gardens.complete_styles(selected)
     # A small scale correction on street furniture closes the gap left by the last whole prop.
     # Paint neighbouring parks too, so a tree canopy crossing a block boundary counts as an occluder.
     for attempt in range(12):
@@ -188,7 +185,7 @@ def populate(blocks,land,core,occupied,sprites,images,z,paths):
             b,d,r=counts(hist,i)
             rec.update(buildingPixels=b,decorPixels=d,areaRatio=round(r,4) if b else None,decorCount=limits[i])
             if rec['dense'] and b and abs(r-1)>.007:
-                factor=round(max(.83,min(1.17,rec['decorScale']*(1/r)**.43)),4)
+                factor=round(max(DECOR_SCALE_RANGE[0],min(DECOR_SCALE_RANGE[1],rec['decorScale']*(1/r)**.43)),4)
                 if factor!=rec['decorScale']:adjustments.append((rec,factor))
         if not adjustments or attempt==11:break
         for rec,factor in adjustments:rec['decorScale']=factor

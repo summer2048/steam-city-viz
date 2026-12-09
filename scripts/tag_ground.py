@@ -3,12 +3,13 @@ from collections import defaultdict
 from functools import lru_cache
 from math import ceil, floor, sin
 import json
+import numpy as np
 
-from PIL import Image, ImageDraw, ImageFilter, ImageEnhance
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageEnhance
 
 from tag_projection import bend
-from tag_materials import PROFILES, Surfaces, choose
-from tag_blocks import SPAN, Y_STEP, cast_shadow, project, road_cell
+from tag_materials import MEADOW, PROFILES, Surfaces, choose, field, lane_mask
+from tag_blocks import SPAN, Y_STEP, cast_shadow, project
 
 CHUNK=1024
 NEAR=.75
@@ -24,10 +25,12 @@ def surface(age):
     return 4
 
 
-def road_info(u,v,core):
-    if (u,v) not in core or not road_cell(u,v):return -1,0
+def road_info(u,v,plan):
+    width=plan.get((u,v),0)
+    if not width:return -1,0
     age=52-project(u,v)[1]/Y_STEP
     kind=surface(age)
+    if width==1:return min(kind,2),0
     if kind!=4:return kind,0
     # Only designated lowland crossings receive ramps. Other new-town streets stay at grade.
     crosses_lowland=(v//SPAN==-3 and v%SPAN<=1 and u//SPAN in (-2,-1)) or (u//SPAN==-3 and u%SPAN<=1 and v//SPAN==-2)
@@ -39,31 +42,132 @@ def road_info(u,v,core):
     return 4,deck
 
 
-def base_texture(u,v,occupied,core,edges):
+def base_texture(u,v,occupied,core,plan,verge,edges,height,bank):
     age=52-project(u,v)[1]/Y_STEP
     era=max(0,min(2,int((age-19)/67*3)))
-    kind,deck=road_info(u,v,core)
+    kind,deck=road_info(u,v,plan)
     lane=edges.get((u,v),0)
-    if kind>=0:return [4,5,14,14,15][kind],kind,deck,lane
-    near_build=(u,v) in occupied or any((u+i,v+j) in occupied for i,j in [(0,1),(1,0),(-1,0),(0,-1)])
-    return choose(u,v,era,near_build,(u,v) in core),-1,0,(era*16+lane if lane else 0)
+    curve=plan.curves.get((u,v),0)
+    curve_code=(1+3*(curve-1)+min(surface(age),2))<<10 if curve else 0
+    # Broad patches retain their grain around bends and along a run of neighbouring lots.
+    pu=floor((u+2.6*sin(v*.14))/7);pv=floor((v+2.3*sin(u*.11))/8)
+    patch=(pu*73856093)^(pv*19349663)
+    condition=(floor((u+v*.35)/11)+2*floor((v-u*.22)/13))%3
+    if kind>=0:
+        if plan[u,v]==1:
+            motif=(0,2,5)[kind]
+            ports=sum(1<<i for i,(du,dv) in enumerate(((1,0),(0,1),(-1,0),(0,-1))) if (u+du,v+dv) in plan)
+            lane|=ports<<6
+        else:
+            options=((1,),(3,4),(6,8),(7,),(6,))[kind]
+            motif=options[patch%len(options)]
+        n=97+3*motif+condition
+        return n,kind,deck,lane|curve_code
+    near_build=any((u+i,v+j) in occupied for i,j in ((0,0),(0,1),(1,0),(-1,0),(0,-1)))
+    if (u,v) in bank:family=0
+    elif near_build or ((u,v) in verge and (u,v) in core):family=4
+    elif height>66 or (field(u,v)>.25 and (u,v) not in core):family=1
+    else:family=2
+    n=16+27*family+3*(patch%9)+condition
+    return n,-1,0,(era*16+lane if lane else 0)|curve_code
 
 
-def bake(out,blocks,occupied,core,land,heights,z,sprites,images,props,records,edges):
+def landscape_wash(cells,bounds,core,verge,occupied,levels,shore_distance):
+    """One world-space colour field shared between the baked ground and the live mesh."""
+    left,top,width,height=bounds
+    step=16
+    wash=Image.new('RGB',(width//step,height//step),(128,128,128))
+    brush=ImageDraw.Draw(wash)
+    edge=Image.new('L',wash.size);edge_brush=ImageDraw.Draw(edge)
+    pigments=[tuple(bytes.fromhex(row[1][1:])) for row in PROFILES]
+    for x,y,n,k,u,v,c,deck,lane in cells:
+        pos=u,v
+        z=levels[pos]
+        near=any((u+a,v+b) in occupied for a,b in ((0,0),(1,0),(-1,0),(0,1),(0,-1)))
+        era=max(0,min(2,int((52-project(u,v)[1]/Y_STEP-19)/67*3)))
+        classic=(choose(u,v,era,near,pos in core,pos in verge)-100)//4
+        pigment=pigments[classic]
+        # Warm paving stays localized to forecourts; open ground borrows sage from the regional plate.
+        local=.22 if k>=0 else .91 if n>=124 else .62
+        bank=max(0,1-shore_distance.get(pos,9)/9)**1.6
+        # A broad normal follows the hill, including beside a locally level foundation.
+        radius=4
+        du=(levels.get((u+radius,v),z)-levels.get((u-radius,v),z))/(2*radius)
+        dv=(levels.get((u,v+radius),z)-levels.get((u,v-radius),z))/(2*radius)
+        shade=max(-.19,min(.17,.030*du+.015*dv))+.012*field(u*.48,v*.48)
+        if pos in occupied:shade-=.045
+        gains=[]
+        for base,col,sand,warm in zip(MEADOW,pigment,(201,199,161),(1.05,1.,.78)):
+            target=((1-local)*base+local*col)*(1-bank)+sand*bank
+            gains.append(round(128*(target/base)*(1+warm*shade)))
+        points=[((x+dx-left)/step,(y+dy-corner-top)/step)
+                for (dx,dy),corner in zip(((64,0),(128,32),(64,64),(0,32)),c)]
+        brush.polygon(points,fill=tuple(gains))
+        distance=shore_distance.get(pos,9)
+        edge_brush.polygon(points,fill=(16,115,219)[distance] if distance<3 else 255)
+    wash=wash.filter(ImageFilter.GaussianBlur(5.5))
+    wash.putalpha(edge.filter(ImageFilter.GaussianBlur(2.7)))
+    return wash
+
+
+def bake(out,blocks,occupied,core,plan,land,heights,z,sprites,images,props,records,edges):
     folder=out/'mesh';folder.mkdir(exist_ok=True)
     surfaces=Surfaces(images)
+    directions=((1,0),(-1,0),(0,1),(0,-1))
+    fringe={p for p in land if any((p[0]+a,p[1]+b) not in land for a,b in directions)}
+    shore_distance={p:0 for p in fringe}
+    for distance in range(1,9):
+        fringe={(u+a,v+b) for u,v in fringe for a,b in directions if (u+a,v+b) in land and (u+a,v+b) not in shore_distance}
+        shore_distance.update(dict.fromkeys(fringe,distance))
+    bank={p for p,distance in shore_distance.items() if distance<=3}
+    verge={(u+a,v+b) for u,v in plan for a,b in ((1,0),(0,1),(-1,0),(0,-1),(2,0),(-2,0),(0,2),(0,-2))}
     def uv(a,b):return round(64+64*(a-b)),round(32+32*(a+b))
     @lru_cache(None)
-    def source(n,kind,u,v,at_intersection,lane):
-        if n>=100:return surfaces.footpath(n,lane) if lane else surfaces.tile(n)
-        im=images[f'G{n:03}'].copy()
-        if kind<0:return im
-        # Transfer the grain of the generated ground tile to each street material.
+    def painted_road(n,kind):
+        # Main streets keep the original dirt-to-asphalt progression and clear curb markings.
+        im=images[f'G{(4,5,14,14,15)[kind]:03}']
         alpha=im.getchannel('A')
         grey=im.convert('L')
-        palette=[('#816344','#c7aa75'),('#716d61','#bbb5a0'),('#898b85','#cdcbbf'),('#484b4d','#747575'),('#54585a','#848987')]
+        palette=[('#83745b','#bdaf8d'),('#716d61','#bbb5a0'),('#898b85','#cdcbbf'),('#545956','#83877f'),('#54585a','#848987')]
         from PIL import ImageOps
-        im=ImageOps.colorize(grey,*palette[kind]).convert('RGBA');im.putalpha(alpha)
+        road=ImageOps.colorize(grey,*palette[kind]).convert('RGBA')
+        detail=surfaces.painted(n).convert('L')
+        detail=ImageOps.colorize(detail,*palette[kind]).convert('RGBA')
+        im=Image.blend(road,detail,.12);im.putalpha(alpha)
+        return im
+
+    yy,xx=np.indices((64,128))
+    px=(xx+.5-64)/128;py=(yy+.5-32)/64
+    du,dv=px+py,py-px
+
+    @lru_cache(None)
+    def arc_mask(shape,kind):
+        dx,dy,su,sv,radius=plan.shapes[shape]
+        distance=np.abs(np.hypot(np.maximum(0,dx-su*du),np.maximum(0,dy-sv*dv))-radius)
+        strength=np.clip(((.41 if kind==2 else .36)-distance)/.038,0,1)
+        return Image.fromarray(np.rint(255*strength).astype('uint8'))
+
+    @lru_cache(None)
+    def source(n,kind,u,v,at_intersection,lane):
+        curve,lane=divmod(lane,1024)
+        if curve:
+            shape,finish=divmod(curve-1,3)
+            mask=arc_mask(shape,finish)
+            if kind>=0:
+                bg=surfaces.painted(70+(n%3))
+                if lane&15:mask=ImageChops.lighter(mask,lane_mask(lane&15))
+            else:
+                bg=surfaces.footpath(n,lane) if lane else surfaces.painted(n)
+            paint=painted_road((97,103,112)[finish]+(n-16)%3,finish)
+            return Image.composite(paint,bg,mask)
+        if kind<0:return surfaces.footpath(n,lane) if lane else surfaces.painted(n)
+        im=painted_road(n,kind).copy()
+        alpha=im.getchannel('A')
+        ports=lane>>6
+        if ports:
+            # A single worn track has grass shoulders, rounded ends and a real curb approach.
+            under=surfaces.painted(70+(n%3))
+            return Image.composite(im,under,lane_mask(ports|(lane&15),.41 if kind==2 else .36))
         d=ImageDraw.Draw(im)
         def line(points,color,width=2):d.line([uv(a,b) for a,b in points],fill=color,width=width)
         light=['#cbb17e','#b3ad9a','#c7c9b5','#d4c99e','#e4d9b2'][kind]
@@ -118,12 +222,12 @@ def bake(out,blocks,occupied,core,land,heights,z,sprites,images,props,records,ed
         use=defaultdict(int)
         for i in range(SPAN):
             for u,v in [(u0+i,v0),(u0,v0+i),(u0+i,v0+SPAN),(u0+SPAN,v0+i)]:
-                kind,_=road_info(u,v,core)
+                kind,_=road_info(u,v,plan)
                 if kind>=0:use[kind]+=1
         rec['roadTypes']=[MATERIALS[k] for k in sorted(use,key=lambda k:-use[k])]
     for u,v in sorted(land,key=lambda c:(sum(c),c[0])):
-        n,k,deck,lane=base_texture(u,v,occupied,core,edges);mats[k]+=1
-        if n>=100:surface_counts[PROFILES[(n-100)//4][0]]+=1
+        n,k,deck,lane=base_texture(u,v,occupied,core,plan,verge,edges,z[u,v],bank);mats[k]+=1
+        surface_counts[f'G{n:03}']+=1
         hs=[heights[u,v],heights[u+1,v],heights[u+1,v+1],heights[u,v+1]]
         x,y=project(u,v);baseline=32*(u+v)
         offsets=[round(bend(x+dx,baseline+dy)-bend(x,baseline)) for dx,dy in [(0,-32),(64,0),(0,32),(-64,0)]]
@@ -137,6 +241,8 @@ def bake(out,blocks,occupied,core,land,heights,z,sprites,images,props,records,ed
     right=ceil((max(allx)+180)/CHUNK)*CHUNK
     bottom=ceil((max(ally)+160)/CHUNK)*CHUNK
     width,height=right-left,bottom-top
+    wash=landscape_wash(cells,(left,top,width,height),core,verge,occupied,z,shore_distance)
+    wash.save(out/'ground-wash.webp',lossless=True,method=4)
     # Spatial bins keep peak memory bounded even for a map much larger than a browser canvas.
     ground_bins=defaultdict(list)
     def bins_for(x,y,w,h):
@@ -157,13 +263,14 @@ def bake(out,blocks,occupied,core,land,heights,z,sprites,images,props,records,ed
         return tile.resize((98,max(2,round(tile.height*NEAR)+1)),Image.Resampling.LANCZOS),dy
     def lighting(a,b,extra=(0,0,0,0)):
         h0,h1,h2,h3=(heights[a+i,b+j]+e for (i,j),e in zip([(0,0),(1,0),(1,1),(0,1)],extra))
-        return tuple(round(max(.77,min(1.2,1+.015*du+.008*dv)),2) for du,dv in ((h2-h3,h3-h0),(h1-h0,h2-h1)))
+        return tuple(round(max(.92,min(1.08,1+.004*du+.0025*dv)),2) for du,dv in ((h2-h3,h3-h0),(h1-h0,h2-h1)))
     @lru_cache(None)
     def deck_corner(u,v):
-        values=[road_info(u+i,v+j,core)[1] for i,j in [(0,0),(-1,0),(0,-1),(-1,-1)]]
+        values=[road_info(u+i,v+j,plan)[1] for i,j in [(0,0),(-1,0),(0,-1),(-1,-1)]]
         raised=[v for v in values if v]
         return round(sum(raised)/len(raised)) if raised else 0
     far=Image.new('RGBA',(round(width*FAR),round(height*FAR)))
+    silhouette=Image.new('L',far.size)
     chunks=[]
     for i,j in sorted(ground_bins):
         if not (0<=i<width//CHUNK and 0<=j<height//CHUNK):continue
@@ -183,11 +290,11 @@ def bake(out,blocks,occupied,core,land,heights,z,sprites,images,props,records,ed
             lifted=tuple(c[k]+extra[k] for k in range(4))
             tile,dy=near_ground(n,4,u,v,lifted,lighting(a,b,extra),lane);px,py=point(x,y+dy)
             painter=ImageDraw.Draw(part)
-            plan=[(64,0),(128,32),(64,64),(0,32)]
+            corners_xy=[(64,0),(128,32),(64,64),(0,32)]
             for k,l,neighbour in [(1,2,(a+1,b)),(2,3,(a,b+1))]:
-                if road_info(*neighbour,core)[1]>0:continue
-                end1=point(x+plan[k][0],y+plan[k][1]-lifted[k])
-                end2=point(x+plan[l][0],y+plan[l][1]-lifted[l])
+                if road_info(*neighbour,plan)[1]>0:continue
+                end1=point(x+corners_xy[k][0],y+corners_xy[k][1]-lifted[k])
+                end2=point(x+corners_xy[l][0],y+corners_xy[l][1]-lifted[l])
                 painter.polygon([end1,end2,(end2[0],end2[1]+4),(end1[0],end1[1]+4)],fill='#646b67')
                 painter.line([end1,end2],fill='#cad0b7',width=2)
             if max(u,v)%5==0:
@@ -195,14 +302,25 @@ def bake(out,blocks,occupied,core,land,heights,z,sprites,images,props,records,ed
                     painter.line((px+off,py+26,px+off-2,py+26+round(deck*NEAR)),fill='#777b71',width=4)
             part.alpha_composite(tile,(px-1,py))
         if not part.getbbox():continue
+        # Sample the same pigment field, in world coordinates, on both sides of every chunk.
+        step=CHUNK//16
+        gain=wash.resize(part.size,Image.Resampling.BILINEAR,box=(i*step,j*step,(i+1)*step,(j+1)*step))
+        tile_size=round(CHUNK*FAR)
+        geometry=part.getchannel('A').resize((tile_size,tile_size),Image.Resampling.LANCZOS)
+        silhouette.paste(geometry,(i*tile_size,j*tile_size))
+        pixels=np.array(part);modulation=np.asarray(gain)
+        pixels[:,:,:3]=np.minimum(255,(pixels[:,:,:3].astype('uint16')*modulation[:,:,:3]+64)//128)
+        pixels[:,:,3]=(pixels[:,:,3].astype('uint16')*modulation[:,:,3]+127)//255
+        part=Image.fromarray(pixels)
         name=f'{i}-{j}.webp';part.save(folder/name,quality=81,method=3)
         far.alpha_composite(part.resize((int(CHUNK*FAR),int(CHUNK*FAR)),Image.Resampling.LANCZOS),(int(i*CHUNK*FAR),int(j*CHUNK*FAR)))
         chunks.append([i,j])
-    alpha=far.getchannel('A').filter(ImageFilter.GaussianBlur(7))
-    coast=Image.new('RGBA',far.size)
-    for thr,col in [(1,'#a7cabb'),(3,'#c1d9c8'),(13,'#9fbeaf'),(19,'#c7ddcc'),(44,'#acbfab'),(60,'#dcd5ac')]:
-        coast.paste(col,(0,0,*coast.size),alpha.point(lambda a:255 if a>thr else 0))
-    coast.alpha_composite(far);coast.save(out/'terrain.webp',quality=82,method=4)
+    alpha=silhouette.filter(ImageFilter.GaussianBlur(7))
+    # Landmark placement follows the surveyed footprint, including its feathered edge.
+    footprint=ImageChops.lighter(silhouette,alpha.point(lambda a:255 if a>1 else 0))
+    footprint.save(out/'city-footprint.png')
+    # Let the feathered ground meet the regional backdrop directly.
+    far.save(out/'terrain.webp',quality=82,method=4)
     # Normalized materials and unreduced vertex elevations are also shipped for the live WebGL mesh.
     variants={}
     def kind_of(value):
@@ -219,7 +337,7 @@ def bake(out,blocks,occupied,core,land,heights,z,sprites,images,props,records,ed
     for i,(key,im) in enumerate(sorted(variants.items())):
         tx,ty=(i%cols)*132+2,(i//cols)*68+2
         layout.alpha_composite(im,(tx,ty));tile_uv[key]=[tx,ty]
-    layout.save(out/'mesh-materials.webp',lossless=True,method=4)
+    layout.save(out/'mesh-materials.webp',quality=89,method=4)
     shadow_uv={};shadow_parts=[];sx=sy=2;rowheight=0
     for sid,(im,anchor) in sorted(shadows.items()):
         small=im.resize((max(1,round(im.width*.65)),max(1,round(im.height*.65))),Image.Resampling.LANCZOS)
@@ -229,9 +347,10 @@ def bake(out,blocks,occupied,core,land,heights,z,sprites,images,props,records,ed
     shadow_sheet=Image.new('RGBA',(2048,sy+rowheight+2))
     for im,xy in shadow_parts:shadow_sheet.alpha_composite(im,xy)
     shadow_sheet.save(out/'mesh-shadows.webp',lossless=True,method=4)
-    (out/'height-mesh.json').write_text(json.dumps(dict(vertices=[[u,v,h] for (u,v),h in sorted(heights.items())],cells=mesh,materials=tile_uv,shadows=shadow_uv),separators=(',',':')),encoding='utf8')
+    guides=[[u,v,du,dv] for (u,v),(du,dv) in sorted(plan.guides.items()) if du or dv]
+    (out/'height-mesh.json').write_text(json.dumps(dict(vertices=[[u,v,h] for (u,v),h in sorted(heights.items())],cells=mesh,materials=tile_uv,shadows=shadow_uv,curveGuides=guides),separators=(',',':')),encoding='utf8')
     return dict(bounds=[left,top,width,height],chunkSize=CHUNK,chunks=chunks,tilesCount=len(land),
                 materials={MATERIALS[k]:mats[k] for k in range(5)},heightRange=[min(heights.values()),max(heights.values())],
                 decor=[[s,u,v,h,records[idx]['id'] if idx>=0 else None] for s,u,v,h,idx in props],blocks=records,
-                surfaceFamilies=surface_counts,blockSpan=SPAN,auditScale=.25,mesh='height-mesh.json')
+                surfaceFamilies=surface_counts,groundWash='ground-wash.webp',blockSpan=SPAN,auditScale=.25,mesh='height-mesh.json')
 

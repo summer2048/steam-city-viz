@@ -2,7 +2,7 @@
 import { $, lerp, ramp, PAPER_C, CH, WW, WH, GAP, WIN, SS, TOP, CW, INK, L, WASH, blob, buildBlock, clamp, drawBalloon, drawCrane, eraOf, fmt, lamp, lang, makeCloud, makeHills, makePaper, makeRipples, makeSkyline, rline, rng, rpoly, setLang, smooth, tr, tree, wash } from './draw.js';
 import { createDistricts } from './districts.js?v=20261114a';
 import { x } from './explore.js?v=20261114a';
-import { createTagAtlas } from './tag-atlas.js';
+import { createTagAtlas } from './tag-atlas.js?v=studio-21';
 
 // ------------------------------------------------------------ main
 async function main() {
@@ -31,13 +31,16 @@ async function main() {
   addEventListener('pointermove', (e) => { mouse = [e.clientX, e.clientY]; });
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  // ---- story: title -> rewind -> build year by year -> pull back
-  const P = { rewind0: 0.02, rewind1: 0.1, build1: 0.86, full1: 0.94 };
+  // ---- story: title -> rewind -> the first act (1997–2005) -> build year by year -> pull back
+  // The first act has a stretch of its own (#scroll is sized for it): the first house rises slowly, then the finished
+  // village holds, its billboard up, before 2006 starts.
+  const P = { rewind0: 0.0171, rewind1: 0.0852, village: 0.2462, build1: 0.8803, full1: 0.9485 };
   function story(p) {
     let seg;
     if (p < P.rewind0) seg = N;
     else if (p < P.rewind1) seg = lerp(N, 0.35, smooth(ramp(p, P.rewind0, P.rewind1)));
-    else { const u = ramp(p, P.rewind1, P.build1); seg = u < 0.28 ? lerp(0.35, 9, u / 0.28) : lerp(9, N, (u - 0.28) / 0.72); } // linger on the village
+    else if (p < P.village) { const u = ramp(p, P.rewind1, P.village); return { k: 0, f: lerp(0.35, 1, smooth(Math.min(1, u / 0.45))), done: false, seg: lerp(0.35, 0.999, Math.min(1, u / 0.45)) }; }
+    else { const u = ramp(p, P.village, P.build1); seg = u < 0.2644 ? lerp(1, 9, u / 0.2644) : lerp(9, N, (u - 0.2644) / 0.7356); } // the town years still linger
     return { k: Math.min(N - 1, Math.floor(seg)), f: seg >= N ? 1 : seg % 1, done: seg >= N, seg };
   }
   const SKY = [ // top, middle, horizon — a different time of day for each era
@@ -53,12 +56,27 @@ async function main() {
   let CAPS = tr().caps(capData);
   const cap = $('#cap'), capH = $('#cap h2'), capP = $('#cap p'), title = $('#title'), hud = $('#hud'), yearEl = $('#year'), countEl = $('#count');
   const tip = $('#tip'), hint = $('#hint'), legend = $('#legend'), tools = $('#tools'), enter = $('#enter');
+  const jumpBox = $('#jump'), jumps = [...jumpBox.querySelectorAll('button')], jumpThumb = jumpBox.querySelector('.jump-thumb'), jumpLine = jumpBox.querySelector('.jump-line');
+  const subBox = $('#stMode'), subs = [...subBox.querySelectorAll('button')];   // hangs under the atlas stop; studio.js marks the current one
+  let jumpStops = null, jumpKey = '', jumpDrag = null, jumpSkipClick = false;
+  // The switch's words live here, with the code that uses them: draw.js is imported without a cache key.
+  // [label, the three stops [long, short, tooltip], the atlas's label, its three ways in [name, tooltip]]
+  const JUMP = {
+    en: ['Jump to', [['Prologue', 'Prologue', 'From the start: how the games built the city, year by year'], ['Skyline', 'Skyline', 'The whole city, 1997–2026'], ['Tag Atlas', 'Atlas', 'The Game Tag Atlas: stroll, plan a game, find a game']],
+      'Ways into the atlas', [['Stroll', 'Walk the tag atlas: see which tags and games there are, and mark the ones you like'], ['Plan', 'Plan a game: see how crowded a lane is and compare past success by price and languages'], ['Find', 'Find a game: picks based on the games and tags you like, with reasons']]],
+    zh: ['跳转到', [['序章', '序章', '从头看：游戏如何一年年建起这座城'], ['天际线', '天际线', '1997–2026 年的整座城'], ['标签地图', '地图', '游戏标签地图：逛城、做游戏、找游戏']],
+      '地图的三种用法', [['逛城', '逛游戏标签地图：看看有哪些标签和游戏，标记感兴趣的'], ['做游戏', '做一款游戏：看同类竞争有多激烈，比较不同价格档和语言数的历史成功率'], ['找游戏', '找游戏玩：根据你喜欢的游戏和标签推荐，并说明理由']]],
+  };
   function applyLang() {
     const t = tr(); document.documentElement.lang = lang === 'zh' ? 'zh-CN' : 'en'; document.title = t.doc; CAPS = t.caps(capData); cap.dataset.k = '';
     $('#title h1').textContent = t.title; $('#title-sub').innerHTML = t.sub(fmt(data.total)); hint.textContent = t.hint;
     $('#l-dark').textContent = t.lDark; $('#l-lit').textContent = t.lLit; $('#l-gold').textContent = t.lGold; $('#l-unit').textContent = t.unit;
     $('#gold').textContent = goldOnly ? t.goldOff : t.goldOn; q.placeholder = t.qIdle; $('#enter').textContent = t.enter + ' →'; districts.relang();
-    $('#skip').textContent = t.skip; $('#direct').textContent = x().direct; $('#datatop').textContent = x().dataShort; $('#credit').textContent = t.credit; $('#card-link').textContent = t.steam;
+    const [jumpLabel, jumpWords, subLabel, subWords] = JUMP[lang] || JUMP.en;
+    jumpBox.setAttribute('aria-label', jumpLabel); subBox.setAttribute('aria-label', subLabel);
+    jumps.forEach((b, i) => { b.innerHTML = '<span class="lg"></span><span class="sm"></span>'; b.firstChild.textContent = jumpWords[i][0]; b.lastChild.textContent = jumpWords[i][1]; b.title = jumpWords[i][2]; });
+    subs.forEach((b, i) => { b.textContent = subWords[i][0]; b.title = subWords[i][1]; });
+    remeasureJump(); $('#credit').textContent = t.credit; $('#card-link').textContent = t.steam;
     tagAtlas.relang();
     for (const b of document.querySelectorAll('#lang button')) b.classList.toggle('on', b.dataset.lang === lang);
     fontFamily = getComputedStyle(document.body).fontFamily;
@@ -81,32 +99,96 @@ async function main() {
   // part 2 takes over the same canvas; scrolling is parked while you are in the districts
   let mode = 'story';
   const districts = createDistricts({ cv, g, openCard, closeCard: () => card.classList.remove('on'), getMouse: () => mouse, onExit: () => { mode = 'story'; document.body.classList.remove('part2'); } });
-  const showLegacy = async () => {
-    tagAtlas.stop(); card.classList.remove('on'); mode = 'districts'; document.body.classList.add('part2');
-    await districts.enter();
-  };
   const tagAtlas = createTagAtlas({
-    onExit: () => { tagAtlas.stop(); mode = 'story'; document.body.classList.remove('part2'); history.replaceState(null, '', location.pathname + location.search); },
-    onLegacy: () => { history.replaceState(null, '', location.pathname + location.search + '#map?view=districts'); showLegacy(); },
+    onExit: () => leaveAtlas(),
   });
-  enter.addEventListener('click', () => { card.classList.remove('on'); mode = 'tags'; document.body.classList.add('part2'); tagAtlas.enter(); });
+  enter.addEventListener('click', () => {
+    card.classList.remove('on'); mode = 'tags'; document.body.classList.add('part2');
+    settle(); jumpStops = null; jumpKey = ''; jumpShow(2);   // the story's frame loop stops here, so the switch is set by hand
+    tagAtlas.enter();
+  });
+  function leaveAtlas() {
+    if (mode !== 'tags') return;
+    tagAtlas.stop(); mode = 'story'; document.body.classList.remove('part2'); history.replaceState(null, '', location.pathname + location.search);
+    jumpStops = null; jumpKey = '';
+  }
   function routeMap() {
     const hash = location.hash;
     if (!hash.startsWith('#map')) {
       if (mode === 'districts') districts.exit();
       if (mode === 'tags') tagAtlas.stop();
-      mode = 'story'; document.body.classList.remove('part2'); return;
+      mode = 'story'; document.body.classList.remove('part2'); jumpStops = null; jumpKey = ''; return;
     }
-    const params = new URLSearchParams(hash.split('?')[1] || '');
     if (mode === 'districts') { districts.exit(); history.replaceState(null, '', location.pathname + location.search + hash); }
-    const legacy = [...params.keys()].some(key => !['tag', 'with', 'area'].includes(key));
-    if (legacy) showLegacy(); else enter.click();
+    // the original districts are retired: their old links (#map?view=districts...) open the tag atlas
+    enter.click();
   }
   if (location.hash.startsWith('#map')) setTimeout(routeMap);
   addEventListener('hashchange', routeMap);
-  $('#direct').addEventListener('click', () => enter.click());
   $('#gold').addEventListener('click', (e) => { goldOnly = !goldOnly; e.currentTarget.classList.toggle('on', goldOnly); e.currentTarget.textContent = goldOnly ? tr().goldOff : tr().goldOn; });
-  $('#skip').addEventListener('click', () => scrollTo({ top: (document.documentElement.scrollHeight - innerHeight) * 0.97, behavior: 'instant' }));
+  // ---- the jump switch (top right, on both pages): Prologue, Skyline (the 1997–2026 panorama) or the Tag Atlas,
+  // and under the atlas its own three ways in: Stroll · Plan · Find
+  const settle = () => { jumpBox.classList.add('settle'); setTimeout(() => jumpBox.classList.remove('settle'), 320); };
+  function jumpTo(i) {
+    card.classList.remove('on');
+    if (i === 2) { if (mode === 'tags') { settle(); jumpKey = ''; jumpShow(2); tagAtlas.mode('map'); } else enter.click(); return; }
+    leaveAtlas(); settle();
+    scrollTo({ top: i ? (document.documentElement.scrollHeight - innerHeight) * 0.97 : 0, behavior: 'instant' });
+  }
+  function modeTo(m) {
+    card.classList.remove('on');
+    if (mode === 'tags') { tagAtlas.mode(m); return; }
+    if (m !== 'map') history.replaceState(null, '', location.pathname + location.search + (m === 'player' ? '#map/studio/player' : '#map/studio/lane'));
+    enter.click();
+  }
+  subs.forEach((b) => b.addEventListener('click', () => modeTo(b.dataset.m)));
+  // Stop i's left edge and width inside the switch, measured once per language and size; the sub-switch's stem
+  // is set under the atlas stop at the same time.
+  const stops = () => jumpStops || (jumpStops = measureStops());
+  function measureStops() {
+    const st = jumps.map((b) => [b.offsetLeft, b.offsetWidth]), [l, w] = st[2];
+    subBox.style.setProperty('--stem', Math.max(6, jumpBox.clientWidth - l - w / 2 - 0.75) + 'px');
+    return st;
+  }
+  addEventListener('resize', remeasureJump);
+  document.fonts?.ready.then(remeasureJump);
+  // new labels or a new size: measure again. On the atlas the story's frame loop is parked, so the thumb is redrawn here.
+  function remeasureJump() { jumpStops = null; jumpKey = ''; if (document.body.classList.contains('part2')) jumpShow(2); }
+  // The thumb at position u: 0, 1 and 2 are the stops. On a stop it covers the label; between stops it shrinks to a
+  // knob on the rail, which is inked from the first stop up to it.
+  function jumpShow(u) {
+    const st = stops(), i = Math.min(1, Math.floor(u)), f = u - i, [l0, w0] = st[i], [l1, w1] = st[i + 1];
+    const c = lerp(l0 + w0 / 2, l1 + w1 / 2, f), m = smooth(clamp(Math.min(f, 1 - f) / 0.07)), full = jumpBox.clientHeight - 6;
+    const width = lerp(lerp(w0, w1, f), 12, m), height = lerp(full, 10, m), top = lerp(3, jumpBox.clientHeight - 8, m);
+    const key = [c, width, height, top].map((v) => v.toFixed(1)).join('/');
+    if (key === jumpKey) return; jumpKey = key;
+    Object.assign(jumpThumb.style, { transform: `translateX(${c - width / 2}px)`, width: width + 'px', height: height + 'px', top: top + 'px', borderRadius: m > 0.5 ? '6px' : '' });
+    const a = st[0][0] + st[0][1] / 2, b = st[2][0] + st[2][1] / 2;
+    jumpLine.style.transform = `translateX(${a}px)`; jumpLine.style.width = b - a + 'px'; jumpLine.firstChild.style.width = Math.max(0, c - a) + 'px';
+    const near = Math.round(u); jumps.forEach((btn, k) => { const on = k === near && Math.abs(u - near) < 0.02; btn.classList.toggle('on', on); if (on) btn.setAttribute('aria-current', 'true'); else btn.removeAttribute('aria-current'); });
+  }
+  const jumpPos = (clientX) => {
+    const st = stops(), r = jumpBox.getBoundingClientRect(), x = clientX - r.left, mid = st.map(([l, w]) => l + w / 2);
+    if (x <= mid[0]) return 0; if (x >= mid[2]) return 2;
+    const i = x < mid[1] ? 0 : 1; return i + (x - mid[i]) / (mid[i + 1] - mid[i]);
+  };
+  jumpBox.addEventListener('pointerdown', (e) => { if (e.button) return; jumpDrag = { x: e.clientX, moved: false }; });
+  addEventListener('pointermove', (e) => {
+    if (!jumpDrag) return;
+    if (!jumpDrag.moved && Math.abs(e.clientX - jumpDrag.x) < 5) return;
+    jumpDrag.moved = true; jumpBox.classList.add('drag'); jumpShow(jumpPos(e.clientX));
+  });
+  addEventListener('pointerup', (e) => {
+    if (!jumpDrag) return; const moved = jumpDrag.moved; jumpDrag = null; jumpBox.classList.remove('drag');
+    if (!moved) return;
+    jumpSkipClick = true; setTimeout(() => { jumpSkipClick = false; }, 0); jumpKey = ''; jumpTo(Math.round(jumpPos(e.clientX)));
+  });
+  addEventListener('pointercancel', () => { jumpDrag = null; jumpBox.classList.remove('drag'); jumpKey = ''; });
+  jumps.forEach((b, i) => b.addEventListener('click', () => { if (!jumpSkipClick) jumpTo(i); }));
+  jumpBox.addEventListener('keydown', (e) => {
+    const i = jumps.indexOf(document.activeElement), d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+    if (i < 0 || !d) return; e.preventDefault(); jumps[(i + d + 3) % 3].focus();
+  });
 
   // ---- search: find your game's window (the big tables load on first use)
   const q = $('#q'), sug = $('#sug'); let big = null, loading = null;
@@ -334,6 +416,7 @@ async function main() {
     yearEl.textContent = s.done ? '2026' : cur.year <= 2005 ? '1997–2005' : cur.year;
     countEl.textContent = t9.total(fmt(s.done ? data.total : cur.cum0 + cur.yr.count * s.f));
     document.body.classList.toggle('day', day > 0.45 && building > 0.5);
+    if (!jumpDrag?.moved) jumpShow(ramp(p, P.rewind0, P.full1 - 0.01));
     $('#gold').classList.toggle('show', finale > 0.5); enter.classList.toggle('on', finale > 0.5); if (finale < 0.5 && goldOnly) $('#gold').click();
     cv.style.cursor = hoverCard ? 'pointer' : '';
     if (hover && mouse && building > 0.5) { tip.textContent = hover + (hoverCard ? t9.click : ''); tip.style.opacity = 1; tip.style.transform = `translate(${Math.min(mouse[0] + 16, W - 300)}px,${mouse[1] + 18}px)`; } else tip.style.opacity = 0;

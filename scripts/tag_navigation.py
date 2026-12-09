@@ -72,7 +72,8 @@ def build_navigation(folder,planned=None):
             x,y=64*(u-v)+dx,32*(u+v)+dy
             xy.extend([x,round(y+bend(x,y)-heights[u+du,v+dv]-deck_corner(u+du,v+dv),2)])
         decks.append(xy)
-    nav=dict(shadows=mesh['shadows'],slopes=slopes,decks=decks,roads=[point(p) for p in roads],entrances=entries,animals=animals)
+    guides=[[road_ids[u,v],du,dv] for u,v,du,dv in mesh.get('curveGuides',[])]
+    nav=dict(curveGuides=guides,shadows=mesh['shadows'],slopes=slopes,decks=decks,roads=[point(p) for p in roads],entrances=entries,animals=animals)
     (folder/'navigation.json').write_text(json.dumps(nav,separators=(',',':')),encoding='utf8')
     print(f'{len(entries)} pavilion entrances, {len(roads)} road cells, {len(animals)} animal walks')
     return nav

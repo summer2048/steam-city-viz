@@ -14,17 +14,25 @@ def check(folder,complete):
     blocks=terrain['blocks'];index={b['id']:i for i,b in enumerate(blocks)}
     members={t['id']:set(read('groups/'+t['id']+'.json')) for t in tags}
     games=read('games.json')['rows']
+    # groups hold every release year; a pavilion's count, new games and related tags are measured on 2018-2024 releases
+    # (build_tag_atlas.WINDOW)
+    window={k:{i for i in v if 2018<=games[i][2]<=2024} for k,v in members.items()}
     assert len(tags)==285 and len(members)==285
     missing=[t['id'] for t in tags if t['id'] not in sprite]
     if complete:assert not missing,missing
     scale=terrain['auditScale'];data=read(terrain['mesh']);vertices={(u,v):h for u,v,h in data['vertices']}
     tiles={(u,v):(n,mat,deck) for u,v,n,mat,deck,*_lane in data['cells']}
+    bounds=terrain['bounds']
+    with Image.open(folder/terrain['groundWash']) as wash:
+        assert wash.mode=='RGBA' and wash.size==(bounds[2]//16,bounds[3]//16)
+        attenuation=np.asarray(wash)[:,:,3]
+        assert attenuation.max()==255 and np.any((attenuation>25)&(attenuation<225))
     counts=Counter(t['block'] for t in tags);occupancy=set();commands=[];span=terrain['blockSpan']
-    from tag_materials import PROFILES
-    from tag_footprints import BASE_SPAN, SITES
+    from tag_footprints import BASE_SPAN, SITES, MAX_BUILDINGS, BUILDING_MARGIN, world_apron, aprons_intersect
+    assert terrain['blockCapacity']==MAX_BUILDINGS and terrain['buildingMargin']==BUILDING_MARGIN
     from tag_projection import project,bend
     baseline=json.loads(SITES.read_text(encoding='utf8'))['sites']
-    reserve=set();apron_props=set();sites=set();visible_walls=[]
+    reserve=set();apron_props=set();sites=set();visible_walls=[];clearances=[]
     @lru_cache(None)
     def mask(sid,factor):
         with Image.open(folder/'sprites'/(sid+'.webp')) as im:
@@ -48,24 +56,29 @@ def check(folder,complete):
         u,v=t['cell'];b=blocks[index[t['block']]]
         assert [u//span,v//span]==b['grid']
         sid=t['id'];prev=baseline[sid]
-        assert prev==t['previousCell'] and [n//BASE_SPAN for n in prev]==b['grid']
+        assert prev==t['previousCell']
+        old_grid=[n//BASE_SPAN for n in prev]
+        assert sum(abs(x-y) for x,y in zip(old_grid,b['grid']))<=1
         assert (u,v) not in sites;sites.add((u,v))
         meta=sprite.get(sid,{})
         apron=meta.get('buildingCells',[(i,j) for i in (-1,0,1) for j in (-1,0,1)])
         small=meta.get('contactCells',[[0,0]])
         assert set(map(tuple,small))<set(map(tuple,apron))
+        rects=world_apron(meta,u,v)
+        assert not any(aprons_intersect(rects,other) for other in clearances),(sid,'building clearance')
+        clearances.append(rects)
         for i,j in apron:
             p=(u+i,v+j)
-            assert p not in reserve and tiles[p][1]<0
+            assert tiles[p][1]<0
             assert [p[0]//span,p[1]//span]==b['grid'] and min(p[0]%span,p[1]%span)>=2
             reserve.add(p)
-        assert len(members[t['id']])==t['count']
-        assert sum(games[i][2]>=2022 for i in members[t['id']])==t['newCount']
+        assert len(window[t['id']])==t['count'] and window[t['id']]<=members[t['id']]
+        assert sum(games[i][2]>=2022 for i in window[t['id']])==t['newCount']
         ax=atlas['axes'];ox,oy=t['origin']
         assert abs(ox-(t['rate']-ax['xCenter'])*ax['xStep'])<.001
         assert abs(oy-(ax['yCenter']-t['recent'])*ax['yStep'])<.001
         for sid,n,overlap in t['links']:
-            own,other=members[t['id']],members[sid]
+            own,other=window[t['id']],window[sid]
             assert len(own & other)==n and abs(n/len(own|other)-overlap)<.000006
         mark(t['id'],u,v,t['z'],t['block'],False,1.)
         if t['id'] in sprite:visible_walls.append((t['id'],*commands[-1][4:7]))
@@ -130,6 +143,10 @@ def check(folder,complete):
         for q in neighbours(queue.popleft()):
             if q in roadset and q not in reachable:reachable.add(q);queue.append(q)
     assert reachable==roadset
+    for i,du,dv in navigation['curveGuides']:
+        assert 0<=i<len(roads) and du*du+dv*dv<.58**2
+    assert {(tuple(roads[i]),du,dv) for i,du,dv in navigation['curveGuides']}=={
+        ((u,v),du,dv) for u,v,du,dv in data['curveGuides']}
     all_walks=set();expected_edges=Counter()
     from tag_streets import STEPS
     for t in tags:
@@ -146,7 +163,11 @@ def check(folder,complete):
             step=STEPS.index((q[0]-p[0],q[1]-p[1]))
             if p!=wall:expected_edges[p]|=1<<step
             expected_edges[q]|=1<<((step+2)%4)
-    painted_edges={(u,v):lane[0]%16 for u,v,n,k,deck,*lane in data['cells'] if lane}
+    painted_edges={(u,v):lane[0]%16 for u,v,n,k,deck,*lane in data['cells'] if lane and lane[0]%16}
+    for u,v,n,k,deck,*lane in data['cells']:
+        if lane and (lane[0]>>6)&15:
+            ports=sum(1<<i for i,(du,dv) in enumerate(STEPS) if (u+du,v+dv) in roadset)
+            assert k>=0 and ports==((lane[0]>>6)&15),(u,v,'lane junction')
     assert painted_edges==dict(expected_edges),'Paving or curb cuts diverge from the navigation graph'
     hab=set()
     for a in navigation['animals']:
@@ -159,15 +180,21 @@ def check(folder,complete):
         assert seen==patch
     assert len(navigation['slopes'])==len(tags)+len(terrain['decor'])
     assert apron_props and len(terrain['decor'])>len(tags)*4
-    materials=Counter(PROFILES[(n-100)//4][0] for n,mat,deck in tiles.values() if n>=100)
-    assert dict(materials)==terrain['surfaceFamilies'] and len(materials)==len(PROFILES)
+    materials=Counter(f'G{n:03}' for n,mat,deck in tiles.values())
+    assert dict(materials)==terrain['surfaceFamilies'] and set(materials)==set(terrain['groundCatalog'])
+    assert set(materials)=={f'G{i:03}' for i in range(16,151)}
+    decor_used={sid for sid,*_ in terrain['decor']}
+    assert {f'D{i:03}' for i in range(36,351)}<=decor_used
+    assert {sid for sid in decor_used if sprite[sid]['cells']}<=data['shadows'].keys()
+    scenery=terrain['landscape']
+    assert {row[0] for row in scenery['parks']+scenery['outskirts']}==set(scenery['rects'])=={f'T{i:03}' for i in range(1,21)}
     assert all(any(k.startswith(str(n)+'/') for k in data['materials']) for n in set(v[0] for v in tiles.values()))
     for b in blocks:
-        assert counts[b['id']]==b['count'] and 1<=b['count']<=16
+        assert counts[b['id']]==b['count'] and 1<=b['count']<=MAX_BUILDINGS
         a,c=b['grid']
-        for j in range(span+1):
-            for p in [(a*span+j,c*span),(a*span,c*span+j),(a*span+j,(c+1)*span),((a+1)*span,c*span+j)]:
-                assert tiles[p][1]>=0,(b['id'],p)
+        mid=span//2
+        sides=[(a*span+mid,c*span),(a*span,c*span+mid),(a*span+mid,(c+1)*span),((a+1)*span,c*span+mid)]
+        assert sum(p in roadset for p in sides)>=(3 if b['dense'] else 2),b['id']
     for (u,v),(_,mat,deck) in tiles.items():
         h0,h1,h2,h3=(vertices[u+i,v+j] for i,j in [(0,0),(1,0),(1,1),(0,1)])
         x,y=64*(u-v),32*(u+v)
