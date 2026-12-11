@@ -2,7 +2,7 @@
 import { $, lerp, ramp, PAPER_C, CH, WW, WH, GAP, WIN, SS, TOP, CW, INK, L, WASH, blob, buildBlock, clamp, drawBalloon, drawCrane, eraOf, fmt, lamp, lang, makeCloud, makeHills, makePaper, makeRipples, makeSkyline, rline, rng, rpoly, setLang, smooth, tr, tree, wash } from './draw.js';
 import { createDistricts } from './districts.js?v=20261114a';
 import { x } from './explore.js?v=20261114a';
-import { createTagAtlas } from './tag-atlas.js?v=studio-21';
+import { createTagAtlas } from './tag-atlas.js?v=studio-32';
 
 // ------------------------------------------------------------ main
 async function main() {

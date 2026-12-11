@@ -1,5 +1,5 @@
 // One orthographic camera serves every zoom level. Survey pins and buildings have separate positions.
-import {cityLife,paintAnimal} from './tag-life.js';
+import {cityLife,paintAnimal} from './tag-life.js?v=studio-32';
 import {routePainter} from './tag-routes.js';
 import {createTerrain} from './tag-terrain.js';
 const BASE = 'data/tag-atlas/';
@@ -182,10 +182,12 @@ export function createMapView(canvas, atlas, nav, callbacks) {
     return null;
   }
   function request(){if(active && !frame)frame=requestAnimationFrame(draw);}
+  let place=null;   // the canvas centre on the page when last measured
   function size() {
     const r=canvas.getBoundingClientRect();
-    const nextRatio=Math.min(devicePixelRatio||1,2);
-    if(!r.width||!r.height||(width===r.width&&height===r.height&&ratio===nextRatio))return;
+    const nextRatio=Math.min(devicePixelRatio||1,2),before=place,scale=fit*zoom;
+    place=[r.left+scrollX+r.width/2,r.top+scrollY+r.height/2];
+    if(!r.width||!r.height||(width===r.width&&height===r.height&&ratio===nextRatio))return false;
     interruptCamera();hoveredSign=null;width=r.width;height=r.height;ratio=nextRatio;
     canvas.parentElement.style.setProperty('--atlas-ruler-width',rulerWidth()+'px');
     ({leaders,grouped}=width<550?smallGroups:wideGroups);
@@ -193,9 +195,13 @@ export function createMapView(canvas, atlas, nav, callbacks) {
     fit=Math.min((width-Math.min(56,width*.15))/bounds[2],(height-Math.min(92,height*.17))/bounds[3]);
     // The side panel widens while a pavilion is open. Keep an automatic framing on its group, without a flight.
     if(framing){const [point,level]=frameTarget(framing);focus=boundedFocus(point,level);zoom=level;}
-    request();
+    // Otherwise (a pavilion let go, the panel narrowing) the map stays put on the page: same scale, and each spot
+    // keeps what it showed; the canvas only uncovers or hides its edges.
+    else if(painted&&before){zoom=scale/fit;focus=[focus[0]+(place[0]-before[0])/scale,focus[1]+(place[1]-before[1])/scale];}
+    request();return true;
   }
-  const observer=new ResizeObserver(size);observer.observe(canvas);
+  // The observer runs after this frame's draw, and resizing cleared the canvas: paint now, not a blank frame first.
+  const observer=new ResizeObserver(()=>{if(size()&&active&&painted){cancelAnimationFrame(frame);draw(performance.now());}});observer.observe(canvas);
   function boundedFocus(point,level) {
     const dx=Math.min(bounds[2]*.4,width/(fit*level)*.18),dy=Math.min(bounds[3]*.4,height/(fit*level)*.18);
     return [clamp(point[0],bounds[0]-dx,bounds[0]+bounds[2]+dx),clamp(point[1],bounds[1]-dy,bounds[1]+dy+bounds[3])];
@@ -243,7 +249,8 @@ export function createMapView(canvas, atlas, nav, callbacks) {
   }
   function magnify(factor, point=[width/2,height/2]) {
     interruptCamera();framing=null;pointBlock(null);hover=null;
-    const fixed=world(point);zoom=clamp(zoom*factor,.85,Math.max(16,1.15/fit));
+    // A resize that kept the map's scale can leave the zoom outside these limits: the next step then only moves back toward them.
+    const fixed=world(point);zoom=clamp(zoom*factor,Math.min(.85,zoom),Math.max(16,1.15/fit,zoom));
     const now=world(point);focus=[focus[0]+fixed[0]-now[0],focus[1]+fixed[1]-now[1]];
     constrain();request();
   }
@@ -704,6 +711,7 @@ export function createMapView(canvas, atlas, nav, callbacks) {
       if(obj.tag&&(!clustered||clusterFade<.5))visible.push({obj,box});
     }
     animalsUntil(Infinity);
+    if(!travel&&s>.105)steam(visible);
     // Paint the primary pavilion in screen space on every frame, including camera travel.
     if(chosen)drawObject(chosen,cover);
     links();
@@ -714,6 +722,31 @@ export function createMapView(canvas, atlas, nav, callbacks) {
     categoryLabels(s,focusing?highlightedBlock:pointedBlock,clusterFade,previous);
     axesLayer();callbacks.onZoom(zoom);
     if(veiling)request();
+  }
+  // Steam from the chimneys: a third of the pavilions breathe a slow plume that rises, swells and leans with the wind.
+  // Drawn like the steam painted on the sprites: every puff's outline first, then all the fills over them, so one
+  // ink line wraps the whole plume. Middle distance only: it needs the map to repaint with the city's life, and it
+  // fades out as a pavilion grows past ~50 px, before the sprite's own detail shows that the plume has no chimney.
+  // A veiled pavilion's plume fades with it.
+  function steam(list){
+    const time=life.elapsed(),puffs=[];
+    for(const {obj,box} of list){
+      const n=parseInt(obj.id.replace(/\D/g,''),10)||0;if(n%3)continue;
+      const [bx,by,bw,bh]=box,veil=veiled(obj)*clamp((74-bw)/24,0,1);if(veil<.05)continue;
+      const cx=bx+bw*(.34+.32*((n*.371)%1)),cy=by+bh*.12,phase=(n*.618)%1,period=6+(n%5)*.7;
+      for(let i=0;i<11;i++){
+        const p=(time/period+i/11+phase)%1,a=Math.min(1,p*9)*(1-p)**.8*veil;if(a<.03)continue;
+        const r=bw*(.04+.1*p),x=cx+p*p*bw*.42+Math.sin(time*.8+i*1.7+n)*bw*.012*p,y=cy-p*bh*.5;
+        puffs.push([x,y,r,a,p]);
+      }
+    }
+    if(!puffs.length)return;
+    g.lineWidth=1.6;
+    for(const [x,y,r,a,p] of puffs){g.strokeStyle='rgba(98,78,72,'+(a*.8*(1-p*.7)).toFixed(3)+')';g.beginPath();g.arc(x,y,r,0,2*Math.PI);g.stroke();}
+    for(const [x,y,r,a] of puffs){
+      g.fillStyle='rgba(252,249,243,'+Math.min(1,a*1.05).toFixed(3)+')';g.beginPath();g.arc(x,y,r,0,2*Math.PI);g.fill();
+      g.fillStyle='rgba(216,206,198,'+(a*.45).toFixed(3)+')';g.beginPath();g.arc(x+r*.22,y+r*.3,r*.62,0,2*Math.PI);g.fill();
+    }
   }
   function alphaAt(obj,box,px,py){
     const sp=sprites[obj.id];if(!sp)return true;
@@ -819,6 +852,7 @@ export function createMapView(canvas, atlas, nav, callbacks) {
       callbacks.onChoices([]);
       if(topLabel(point)?.relation)callbacks.onLink(id);
       else if(id&&!selected&&zoom<1.92&&leaders.has(id))callbacks.onCluster(leaders.get(id).map(b=>b.id));
+      else if(id&&id===selected)callbacks.onDeselect();   // the open pavilion again: let go of it, the camera stays
       else if(id)callbacks.onTag(id);
       else if(connections.length>1)callbacks.onChoices(connections,'link');
       else if(connections.length)callbacks.onLink(connections[0]);

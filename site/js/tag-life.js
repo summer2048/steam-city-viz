@@ -1,6 +1,6 @@
-import {drawBalloon,makeCloud} from './draw.js';
+import {drawBalloon,makeCloud,INK} from './draw.js';
 import {mapGround} from './tag-routes.js';
-import {createSea} from './tag-sea.js';
+import {createSea} from './tag-sea.js?v=studio-31';
 
 const tau=2*Math.PI;
 const clamp=(n,lo,hi)=>Math.min(hi,Math.max(lo,n));
@@ -65,6 +65,38 @@ export function solarMatrix(time){
   return [(-.2064-.025*dx)/det,(-.006-.025*dy)/det,(.473+.86*dx)/det,(.01375+.86*dy)/det];
 }
 
+// A small steam dirigible in the balloon's colours, nose to the right: cream envelope with red bands, a cabin with a
+// pusher screw, and a funnel whose puffs stream back along the hull. Drawn about its centre, 1 unit = 1 px at k=1.
+function airship(g,x,y,k,time){
+  g.save();g.translate(x,y);g.scale(k,k);g.lineJoin='round';g.lineCap='round';
+  const hull=()=>{g.beginPath();g.ellipse(0,0,46,14,0,0,tau);};
+  // Fins first, so the hull overlaps their roots.
+  g.fillStyle='#c8553d';g.strokeStyle=INK;g.lineWidth=1.4;
+  for(const d of [-1,1]){g.beginPath();g.moveTo(-34,d*6);g.lineTo(-55,d*18);g.lineTo(-50,d*3);g.closePath();g.fill();g.stroke();}
+  hull();g.fillStyle='#e9dfc8';g.fill();
+  g.save();hull();g.clip();
+  g.fillStyle='#c8553d';for(const b of [-26,-2,22])g.fillRect(b,-16,7,32);
+  g.fillStyle='rgba(255,255,255,.28)';g.beginPath();g.ellipse(-4,-7,30,3.6,0,0,tau);g.fill();
+  g.fillStyle='rgba(23,26,46,.17)';g.beginPath();g.ellipse(3,9,46,8,0,0,tau);g.fill();
+  g.restore();
+  hull();g.strokeStyle=INK;g.lineWidth=1.6;g.stroke();
+  // Cabin, hung on two struts, with lit windows and a funnel.
+  g.lineWidth=1.1;g.beginPath();g.moveTo(-10,13);g.lineTo(-8,19);g.moveTo(10,13);g.lineTo(8,19);g.stroke();
+  g.fillStyle='#7a553c';g.beginPath();g.rect(-12,19,24,7);g.fill();g.lineWidth=1.3;g.stroke();
+  g.fillStyle='#ffd27a';for(const wx of [-7,-1,5])g.fillRect(wx,21,3,2.6);
+  g.fillStyle='#4b3a33';g.fillRect(6,15,3,4.5);
+  // The screw spins behind the cabin.
+  const blade=6*Math.abs(Math.sin(time*14));
+  g.fillStyle='rgba(23,26,46,.55)';g.beginPath();g.ellipse(-15,22.5,1.6,Math.max(.8,blade),0,0,tau);g.fill();
+  g.lineWidth=1;g.beginPath();g.moveTo(-12,22.5);g.lineTo(-15,22.5);g.stroke();
+  for(let i=0;i<4;i++){
+    const p=(time*.55+i/4)%1,r=1.6+p*4.2,a=(1-p)*Math.min(1,p*6);
+    g.strokeStyle='rgba(23,26,46,'+(.45*a).toFixed(3)+')';g.fillStyle='rgba(252,249,243,'+(.9*a).toFixed(3)+')';
+    g.beginPath();g.arc(7.5-p*30,14-p*7-Math.sin(p*6+time)*1.2,r,0,tau);g.fill();g.lineWidth=1;g.stroke();
+  }
+  g.restore();
+}
+
 export function cityLife(sky,nav,objects,request,landscape=null,bounds=null){
   const walkers=makeWalkers(nav.animals);
   const skyContext=sky.getContext('2d'),clouds=[makeCloud(1),makeCloud(2),makeCloud(3)];
@@ -74,6 +106,32 @@ export function cityLife(sky,nav,objects,request,landscape=null,bounds=null){
   let enabled=!media.matches,active=false,time=0,last=0,timer=0,prevLight=-1,view=null,shadowKey='',sunKey='';
   // Boats, sea animals, swells and the islet colonies sit under the clouds; birds in flight between clouds and balloon.
   const sea=landscape&&bounds?createSea(landscape,bounds,()=>skyPaint(),objects):null;
+  // Cloud shadows: a few soft patches drifting with the clouds over land and sea, under the clouds and the balloon.
+  // One puffy blob, drawn once; each shadow is that blob at its own size, crossing the whole landscape in about 5 minutes.
+  // Overlapping lobes take the deeper of the two, never the sum, so the blob has no dark core; a cool shade at a low
+  // strength reads as shadow on the painting rather than a grey stain.
+  const shade=document.createElement('canvas');shade.width=256;shade.height=128;
+  {
+    const c=shade.getContext('2d'),image=c.createImageData(256,128),lobes=[[.30,.56,.30],[.50,.46,.36],[.70,.58,.28],[.42,.70,.24],[.62,.36,.22],[.20,.62,.18],[.82,.52,.16]];
+    for(let y=0;y<128;y++)for(let x=0;x<256;x++){
+      let m=0;
+      for(const [u,v,r] of lobes){const q=((x+.5-u*256)/(r*256))**2+((y+.5-v*128)/(r*256*.62))**2;if(q<1)m=Math.max(m,(1-q)**2);}
+      const k=4*(y*256+x);image.data[k]=40;image.data[k+1]=70;image.data[k+2]=94;image.data[k+3]=Math.round(255*m);
+    }
+    c.putImageData(image,0,0);
+  }
+  const area=landscape?.bounds||bounds,shades=area?[[.05,.18,.20],[.38,.55,.26],[.71,.30,.17],[.22,.82,.22],[.58,.08,.15],[.88,.70,.24]]:[];
+  function cloudShadows(g,{w,h,focus,s}){
+    const [ax,ay,aw,ah]=area;
+    g.globalAlpha=.13;
+    for(const [u,v,size] of shades){
+      const sw=aw*size*s,sh=sw*.5,x=ax-.15*aw+wrap(u+time*.0034)*aw*1.3,y=ay+(v+.04*Math.sin(time*.01+u*9))*ah;
+      const sx=(x-focus[0])*s+w/2-sw/2,sy=(y-focus[1])*s+h/2-sh/2;
+      if(sx>w||sy>h||sx+sw<0||sy+sh<0)continue;
+      g.drawImage(shade,sx,sy,sw,sh);
+    }
+    g.globalAlpha=1;
+  }
   function skyPaint(){
     if(!view)return;
     const {w,h,ratio,focus,s,zoom}=view;
@@ -85,19 +143,38 @@ export function cityLife(sky,nav,objects,request,landscape=null,bounds=null){
       sunKey=sunX+'/'+sunY;
       sky.parentElement.style.setProperty('--sun-x',sunX+'%');
       sky.parentElement.style.setProperty('--sun-y',sunY+'%');
+      sky.parentElement.style.setProperty('--sun-warm',((1-Math.cos(angle))/2).toFixed(2));   // 0 at noon, 1 with the sun low: the grade warms
     }
     sea?.paint(g,view,time);
+    if(area)cloudShadows(g,view);
+    // Close views: blossom from the pink trees drifts down-wind, tumbling, a few at a time; they fade in on zooming.
+    const near=clamp((zoom-1.8)/1.2,0,1);
+    if(near>0){
+      for(let i=0;i<20;i++){
+        const u=wrap(i*.618+.13),v=wrap(i*.371+.57),speed=.7+wrap(i*.233)*.6,spin=time*(1.4+wrap(i*.41)*1.6)+i;
+        const x=wrap(u+time*.011*speed)*(w+40)-20+Math.sin(time*.7+i)*14,y=wrap(v+time*.018*speed)*(h+40)-20;
+        const r=(3+wrap(i*.53)*1.8)*clamp(w/1150,.75,1.1),flat=.25+.75*Math.abs(Math.cos(spin));
+        g.globalAlpha=near*.92;g.fillStyle=['#f2c4cc','#f8e2d8','#e7a6b2'][i%3];g.strokeStyle='rgba(150,72,84,.45)';g.lineWidth=.7;
+        g.beginPath();g.ellipse(x,y,r,r*.6*flat,spin*.35,0,tau);g.fill();g.stroke();
+      }
+      g.globalAlpha=1;
+    }
     const parallax=focus[0]*s*.09,drift=time*.006;
+    // Where the balloon and the dirigible fly: the dirigible crosses high and slow, smaller than the balloon so it reads
+    // as farther off (a full pass takes ~7 minutes).
+    const span=w+260,ax=wrap(.62+time*.0024-parallax*.6/span)*span-130,ay=h*(zoom<2?.2:.15)+5*Math.sin(time*.21)-focus[1]*s*.004;
+    const ak=clamp(w/1150,.47,.8)*(zoom<2?.56:.46);
+    const x=wrap(.26+time*.0037-parallax/(w+100))*(w+100)-45;
+    const y=h*.105+9*Math.sin(time*.30)+6*Math.cos(time*.12);
+    const size=clamp(w/1150,.47,.80)*(zoom<2?1:.76);
     for(let i=0;i<3;i++){
       const size=Math.min(w*.27,183)*(1+i*.14),x=wrap(.13+i*.41+drift*(.55+i*.13)-parallax/(w+size))*(w+size)-size;
       const y=h*(.028+i*.052)+6*Math.sin(time*.05+i)-focus[1]*s*.007;
       g.globalAlpha=zoom<2?.45:.22;g.drawImage(clouds[i],x,y,size,size*.36);
     }
     g.globalAlpha=1;
+    airship(g,ax,ay,ak,time);
     sea?.gulls(g,view,time);
-    const x=wrap(.26+time*.0037-parallax/(w+100))*(w+100)-45;
-    const y=h*.105+9*Math.sin(time*.30)+6*Math.cos(time*.12);
-    const size=clamp(w/1150,.47,.80)*(zoom<2?1:.76);
     // The air layer stays transparent to mouse and touch picking.
     g.save();g.translate(x,y);g.scale(size,size);drawBalloon(g,0,0,.048*Math.sin(time*.47),time,.05);g.restore();
   }

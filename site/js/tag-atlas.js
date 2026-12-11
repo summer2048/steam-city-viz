@@ -1,8 +1,8 @@
 import {mapGround} from './tag-projection.js';
 import {lang} from './draw.js';
 import {esc} from './explore.js?v=20261114a';
-import {createMapView} from './tag-map-view.js?v=studio-19';   // keyed: this file calls APIs added with them, so stale copies must not load
-import {createStudio} from './studio.js?v=studio-21';
+import {createMapView} from './tag-map-view.js?v=studio-32';   // keyed: this file calls APIs added with them, so stale copies must not load
+import {createStudio} from './studio.js?v=studio-30';
 
 const base='data/tag-atlas/';
 const say=(zh,en)=>lang==='zh'?zh:en;
@@ -96,9 +96,11 @@ export function createTagAtlas({onExit}){
     button.title=say('太阳方位 · 暂停或恢复地图动态','Sun position · Pause or resume map motion');
     button.setAttribute('aria-pressed',String(enabled));
   }
+  // The map's top-left ×: leaves an open block or lets go of the open pavilion, keeping the camera where it is.
   function blockControl(){
-    const button=el('.atlas-exit-block');button.hidden=!activeBlock;
-    if(activeBlock)button.innerHTML='<b aria-hidden="true">×</b>'+say('退出街坊 ','Leave block ')+activeBlock.slice(1)+'<kbd>Esc</kbd>';
+    const button=el('.atlas-exit-block'),t=!activeBlock&&byId.get(selected);button.hidden=!activeBlock&&!t;
+    if(activeBlock)button.innerHTML='<b aria-hidden="true">×</b><span>'+say('退出街坊 ','Leave block ')+activeBlock.slice(1)+'</span><kbd>Esc</kbd>';
+    else if(t)button.innerHTML='<b aria-hidden="true">×</b><span>'+say('取消选中 ','Deselect ')+esc(label(t))+'</span><kbd>Esc</kbd>';
   }
   function clearBlock(){
     overview();canvas.focus({preventScroll:true});
@@ -429,7 +431,7 @@ export function createTagAtlas({onExit}){
       case 'retry':enter();break;
     }
   });
-  document.addEventListener('keydown',e=>{if(active&&e.key==='Escape' && e.target!==q && !studio?.isOpen() && !e.target.closest?.('#likeSide,#cityTop')){if(!el('.atlas-route-choices').hidden){roadChoice([]);canvas.focus();}else if(activeBlock){clearBlock();}else if(game!==null){game=null;root.dataset.view='tag';tagPanel();}else if(view){overview();view.reset();}}});
+  document.addEventListener('keydown',e=>{if(active&&e.key==='Escape' && e.target!==q && !studio?.isOpen() && !e.target.closest?.('#likeSide,#cityTop')){if(!el('.atlas-route-choices').hidden){roadChoice([]);canvas.focus();}else if(activeBlock){clearBlock();}else if(game!==null){game=null;root.dataset.view='tag';tagPanel();}else if(selected){clearBlock();}else if(view){overview();view.reset();}}});
   async function enter(){
     const params=new URLSearchParams(location.hash.split('?')[1]||''),studioHash=location.hash.startsWith('#map/studio/')?location.hash:null;
     active=true;root.hidden=false;document.body.classList.add('tag-mode');chrome();note(say('展开地图…','Unfolding the map…'));
@@ -451,7 +453,7 @@ export function createTagAtlas({onExit}){
             const r=rows[i];return {n:r[1],y:r[2],src:cover(r),tag:byId.get(r[5])?.tag||null};
           },
           restoreHash:()=>setHash(),onStudio:open=>{if(!view)return;if(open)view.stop();else if(active){view.start();canvas.focus({preventScroll:true});}}});
-        view=createMapView(canvas,atlas,nav,{onMotion:motionLabel,onClearBlock:clearBlock,onChoices:roadChoice,isZh:()=>lang==='zh',onTag:showTag,onHover:hoverStatus,onPoint:hoverCard,onBlockHover:peekBlock,onBlock:id=>showDense(atlas.tags.filter(t=>t.block===id),id),onCluster:ids=>showDense(ids.map(id=>byId.get(id))),onLink:trace,onZoom:z=>{el('.atlas-zoom-level').textContent=z.toFixed(1)+'×';}});
+        view=createMapView(canvas,atlas,nav,{onMotion:motionLabel,onClearBlock:clearBlock,onDeselect:clearBlock,onChoices:roadChoice,isZh:()=>lang==='zh',onTag:showTag,onHover:hoverStatus,onPoint:hoverCard,onBlockHover:peekBlock,onBlock:id=>showDense(atlas.tags.filter(t=>t.block===id),id),onCluster:ids=>showDense(ids.map(id=>byId.get(id))),onLink:trace,onZoom:z=>{el('.atlas-zoom-level').textContent=z.toFixed(1)+'×';}});
       }
       if(!studioHash&&studio.isOpen())studio.close(true);
       if(!studio.isOpen())view.start();view.opening();studio.sync();   // Stroll opens close in (2.9×); Fit and Escape still show the whole city
