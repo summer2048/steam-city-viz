@@ -131,6 +131,7 @@ export function createSea(landscape,cityBounds,repaint,city=[]){
     const map=(x,y)=>[(x-focus[0])*s+w/2,(y-focus[1])*s+h/2];
     g.save();g.lineCap='round';g.lineJoin='round';
     swells(g,view,map,w,h,k,time);
+    glints(g,view,w,h,time);
     birds?.ground(g,view,map,time);
     for(const a of [...agents].sort((p,q)=>p.y-q.y)){
       const [sx,sy]=map(a.x,a.y),reach=1500*k*a.size;
@@ -197,6 +198,21 @@ export function createSea(landscape,cityBounds,repaint,city=[]){
     }
   }
 
+  // Sun glints: now and then a point of open water flashes, a short cross of light that swells and is gone. One candidate
+  // per screen-sized cell (the cell doubles or halves with the zoom, so glints stay as dense at every scale) on deep water.
+  function glints(g,{focus,s},w,h,time){
+    const tile=2**Math.round(Math.log2(64/s)),px=tile*s;
+    const i0=Math.floor((focus[0]-w/2/s)/tile),i1=Math.floor((focus[0]+w/2/s)/tile),j0=Math.floor((focus[1]-h/2/s)/tile),j1=Math.floor((focus[1]+h/2/s)/tile);
+    for(let i=i0;i<=i1;i++)for(let j=j0;j<=j1;j++){
+      const pick=random((i*48271)^(j*69621)^tile),u=pick(),v=pick(),rate=.35+pick()*.5,off=pick()*40;if(pick()>.55)continue;
+      const flash=Math.max(0,Math.sin(time*rate+off))**24;if(flash<.04)continue;
+      const x=(i+u)*tile,y=(j+v)*tile;if(depth(x,y)<2)continue;
+      const sx=(x-focus[0])*s+w/2,sy=(y-focus[1])*s+h/2,L=Math.min(px*.12,6.5)*(.5+flash*.6);
+      g.strokeStyle='rgba(255,253,240,'+(.9*flash).toFixed(3)+')';g.lineWidth=1.1;
+      g.beginPath();g.moveTo(sx-L,sy);g.lineTo(sx+L,sy);g.moveTo(sx,sy-L*.45);g.lineTo(sx,sy+L*.45);g.stroke();
+      g.fillStyle='rgba(255,250,228,'+(.35*flash).toFixed(3)+')';g.beginPath();g.arc(sx,sy,L*.35,0,tau);g.fill();
+    }
+  }
   function wake(g,a,at,map,K,length,beam){
     // Foam along the recent track, then the diverging arms of the stern wave.
     let prev=at(-length/2,0);

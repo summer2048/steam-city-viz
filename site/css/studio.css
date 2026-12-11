@@ -138,6 +138,8 @@ body.like-dragging .st-in{outline:2px dashed var(--accent);outline-offset:6px;ba
 body.drag-from-basis .st-in{outline:0;background:var(--surface)}body.drag-from-basis .st-in::after{display:none}
 body.like-dragging .st-in::after{content:attr(data-drop);position:absolute;right:16px;top:-14px;z-index:3;padding:6px 12px;border-radius:999px;background:var(--accent);color:#fff;font-size:12.5px;font-weight:650;white-space:nowrap;pointer-events:none;box-shadow:0 2px 8px #b55d3655}
 .st-in.drop-on{background:#f5dcc6}
+/* Plan a game: step 1 is the same kind of card, with the combo as tag cards and the presets under them */
+.st-lanein .st-presets{margin-top:12px}
 .st-in.fresh{animation:stInFresh 1.2s cubic-bezier(.16,1,.3,1)}
 @keyframes stInFresh{0%{box-shadow:0 0 0 3px var(--accent)}100%{box-shadow:0 0 0 3px transparent}}
 .st-rec{cursor:pointer}
@@ -198,13 +200,9 @@ body.studio-open #studio{display:block}
 .st-loading .st-btn{margin-left:8px;font-style:normal}
 
 /* combo tray */
-.st-combo{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:9px 12px;border:1px dashed #9fa58f;border-radius:6px;background:#fffcf3b0}
-.st-combo .lab{font:650 10.5px/1 inherit;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);margin-right:4px}
 .st-chip{display:inline-flex;align-items:center;gap:6px;font-size:13.5px;font-weight:600;padding:4px 6px 4px 10px;border-radius:4px;background:var(--surface);border:1px solid #c3c6b3;border-left:4px solid var(--fc,var(--s1))}
 .st-chip button{all:unset;cursor:pointer;width:18px;height:18px;border-radius:3px;display:grid;place-items:center;color:var(--muted);font-size:14px}
 .st-chip button:hover{background:var(--grid);color:var(--ink)}
-.st-combo input{font:inherit;font-size:13.5px;color:var(--ink);background:none;border:0;outline:0;min-width:180px;flex:1;padding:5px 4px}
-.st-combo input::placeholder{color:var(--muted)}
 .st-presets{display:flex;gap:5px;flex-wrap:wrap;margin-top:8px;font-size:12px;color:var(--muted);align-items:center}
 .st-presets button{all:unset;cursor:pointer;color:var(--ink2);padding:2px 8px;border-radius:4px;border:1px solid #c9c9b5;background:#fbf8ec}
 .st-presets button:hover{color:var(--ink);border-color:var(--ink2);background:#eef0e2}
@@ -249,6 +247,17 @@ body.studio-open #studio{display:block}
 .st-dot{cursor:pointer;transition:opacity .15s}
 .st-dot:hover{opacity:1!important}
 .st-up{color:#2a6680}.st-down{color:#9c4526}
+/* Try adding: a pale tint, in the verdicts' blue and rust, for whether the tag raises or lowers the lane's success */
+.st-presets button.st-try small{margin-left:5px;font-size:11px;color:var(--muted)}
+.st-presets button.st-try.up{background:#edf3f4;border-color:#c3d4da}.st-presets button.st-try.up small{color:#2a6680}
+.st-presets button.st-try.down{background:#f8eee7;border-color:#e2cbbe}.st-presets button.st-try.down small{color:#9c4526}
+.st-presets button.st-try.up:hover{background:#dce9ee;border-color:#9fbccb}.st-presets button.st-try.down:hover{background:#f5ddd0;border-color:#d2ab97}
+.st-try-key{font-size:11px;color:var(--muted);margin-left:4px}
+/* the benchmark's own tags take the same tint, over their dashed "add" border */
+.st-btags button small{margin-left:5px;font-size:11px;color:var(--muted)}
+.st-btags button.up{background:#edf3f4;border-color:#9fbccb}.st-btags button.up small{color:#2a6680}
+.st-btags button.down{background:#f8eee7;border-color:#d2ab97}.st-btags button.down small{color:#9c4526}
+.st-btags button.up:hover{background:#dce9ee}.st-btags button.down:hover{background:#f5ddd0}
 
 /* companion list */
 .st-comp{display:grid;grid-template-columns:28px minmax(120px,1.4fr) 64px minmax(160px,2.4fr) 72px 86px;align-items:center;gap:4px 12px;font-size:13px}
@@ -404,15 +413,20 @@ body.studio-open #studio{display:block}
 .st-reads{list-style:none;margin:6px 0 8px;padding:0;display:grid;gap:6px;font-size:13.5px;line-height:1.5;color:var(--ink2)}
 .st-reads b{color:var(--ink)}
 .st-watch{margin-top:8px;line-height:2.1}
-.st-watch button.on{background:var(--ink);color:#fbf7ec;border-color:var(--ink)}
-.st-wchip{display:inline-flex;margin-right:4px}
-.st-wchip button:first-child{border-top-right-radius:0;border-bottom-right-radius:0}
-.st-wchip .st-wadd{border-top-left-radius:0;border-bottom-left-radius:0;border-left:0;padding-left:7px;padding-right:8px}
+.st-watch button{color:var(--ink);border-color:#aeb39d}
+/* the chosen benchmark and the combo's tags on its card share one look: dark, with a ✓ (a click undoes either) */
+.st-watch button.on,.st-btags button.on{background:var(--ink);color:#fbf7ec;border:1px solid var(--ink)}
+.st-watch button.on:hover,.st-btags button.on:hover{background:var(--ink2);border-color:var(--ink2);color:#fbf7ec}
 .st-bench{margin:8px 0 0;padding:10px 12px;border-radius:4px;border:1px solid var(--card-border);background:#fbf7ea;font-size:13px;line-height:1.6;color:var(--ink2)}
 .st-bench b{color:var(--ink)}
-.st-btags{display:block;margin-top:4px;line-height:2}
-.st-btags em{font-style:normal;color:var(--ink);padding:1px 8px;border-radius:3px;border:1px solid var(--ink2);margin-right:2px}
-.st-btags button{all:unset;cursor:pointer;color:var(--ink2);padding:1px 8px;border-radius:3px;border:1px dashed #b9bda8;margin-right:2px}
+.st-btags{display:block;margin-top:4px;line-height:2.1;font-size:12px;color:var(--muted)}
+.st-btags button{all:unset;cursor:pointer;color:var(--ink);padding:2px 8px;border-radius:4px;border:1px dashed #8d957f;background:#fffdf5;margin-right:2px}
+/* a tag that would leave the combo too thin to judge, and a liked game whose tags all would: grey, still clickable */
+.st-btags button.thin,.st-watch button.thin{color:#a3a595;background:#e7e6db;border:1px dashed #cfcec1}
+.st-btags button.thin:hover,.st-watch button.thin:hover{color:var(--ink2);background:#deddd1;border-color:#b9bda8}
+.st-watch button.thin.on{background:#b6b7a8;border:1px solid #b6b7a8;color:#fff}
+.st-thin-note{display:block;font-size:11.5px;line-height:1.5;color:var(--muted)}
+.st-thin-note::before{content:"";display:inline-block;width:18px;height:10px;margin-right:6px;border-radius:2px;background:#e7e6db;border:1px dashed #cfcec1;vertical-align:-1px}
 .st-btags button:hover{color:var(--ink);border-color:var(--ink2)}
 
 /* review spread and store-page practice */

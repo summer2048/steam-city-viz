@@ -147,8 +147,7 @@ export function createStudio(host) {
     root = document.createElement('div'); root.id = 'studio'; root.setAttribute('role', 'region');
     root.innerHTML = `<header class="st-top"><div class="st-brand"><span class="kicker" id="stKick"></span><b id="stTitle"></b></div>
         <div class="st-smw"><span class="st-seg-l" id="stSML"></span><div class="st-seg" id="stSM" role="group"></div></div></header>
-      <div class="st-wrap"><nav class="st-steps" id="stSteps"></nav><div id="stBody"></div></div>
-      <datalist id="stTags"></datalist>`;
+      <div class="st-wrap"><nav class="st-steps" id="stSteps"></nav><div id="stBody"></div></div>`;
     document.body.appendChild(root);
     $('stSM').onclick = e => { const b = e.target.closest('button[data-k]'); if (b) { S.sm = b.dataset.k; render(); } };
     $('stSteps').onclick = e => { const b = e.target.closest('button[data-v]'); if (b && !b.disabled) { S.view = b.dataset.v; render(); root.scrollTop = 0; } };
@@ -156,7 +155,7 @@ export function createStudio(host) {
     root.addEventListener('error', e => { if (e.target.tagName === 'IMG') e.target.remove(); }, true);   // the name underneath shows instead
     root.addEventListener('click', e => { if (e.target.closest('[data-retry]')) open(); });
     root.addEventListener('dragstart', e => { const s = e.target.closest?.('[data-drag-like]'); if (s) startDrag(e, s.dataset.dragLike, s.closest('#stIn') ? 'basis' : 'studio'); });
-    root.addEventListener('dragover', e => { const z = e.target.closest?.('#stIn'); if (z && S.mode === 'player') over(e, z); });
+    root.addEventListener('dragover', e => { const z = e.target.closest?.('#stIn'); if (z) over(e, z); });   // step 1 of Find, or of Plan
     root.addEventListener('dragleave', e => { const z = e.target.closest?.('#stIn'); if (z) leave(e, z); });
     root.addEventListener('drop', e => { const z = e.target.closest?.('#stIn'); if (!z || !carries(e)) return; e.preventDefault(); const spec = e.dataTransfer.getData(DRAG); dragDone(); useDropped(spec); });
     // charts are laid out for the width they were drawn at, so any real width change redraws them
@@ -254,7 +253,6 @@ export function createStudio(host) {
     syncMode(); header();
     const steps = [['lane', tx('选赛道', 'Pick a lane')], ['plan', tx('比较方案', 'Compare plans')]];
     $('stSteps').innerHTML = steps.map(([v, t], i) => `<button type="button" data-v="${v}" class="${S.view === v ? 'on' : ''}"><i>${i + 1}</i>${t}</button>`).join('');
-    $('stTags').innerHTML = tagList.filter(t => !S.combo.includes(t)).map(t => `<option value="${esc(t)}">`).join('');
     syncHash();
     $('stSteps').style.display = S.mode === 'player' ? 'none' : '';
     $('stSM').parentElement.style.display = S.mode === 'player' ? 'none' : '';   // success is a developer notion
@@ -264,6 +262,30 @@ export function createStudio(host) {
 
   // ---------- step 1: pick a lane ----------
   S.bench = null;
+  // Enough data to judge a lane: below this line its verdict reads "Too few games to judge" (games and successes, 2018–24)
+  const enough = o => o.n >= 40 && o.O >= 5;
+  // The combo plus one more tag: that lane's games, successes and success vs the market, remembered until the combo or
+  // the success bar changes, with the combo's own success beside them (the market's 1× while the combo is empty).
+  let roomMemo = null;
+  function room() {
+    const key = S.sm + '|' + S.combo.join('|');
+    if (roomMemo?.key !== key) roomMemo = { key, m: new Map(), base: S.combo.length ? DB.oe(DB.withTags(S.combo), def()).ratio : 1 };
+    return roomMemo;
+  }
+  function withOne(t) { const R = room(); let v = R.m.get(t); if (!v) R.m.set(t, v = DB.oe(DB.withTags([...S.combo, t]), def())); return v; }
+  const roomFor = t => enough(withOne(t));   // is that lane still worth judging?
+  // A pale tint and a small arrow: does adding a tag raise or lower the year-adjusted success? Within 5% reads as level.
+  function moveMark(ratio, P) {
+    if (!P || ratio == null) return ['', ''];
+    const v = ratio / P - 1;
+    return Math.abs(v) < .05 ? ['', '≈'] : v > 0 ? ['up', `↑${Math.round(v * 100)}%`] : ['down', `↓${Math.round(-v * 100)}%`];
+  }
+  const moveTip = (o, P) => tx(`合起来 2018–24 年 ${fmt(o.n)} 款，${fmt(o.O)} 款成功；成功率是大盘的 ${times(o.ratio)}（${S.combo.length ? `当前组合 ${times(P)}` : '大盘 = 1×'}）`,
+    `${fmt(o.n)} games together in 2018–24, ${fmt(o.O)} succeeded; success ${times(o.ratio)} the market (${S.combo.length ? `this combo: ${times(P)}` : 'market = 1×'})`);
+  const moveKey = () => `<small class="st-try-key">${S.combo.length ? tx('↑↓ 加上后成功率的变化（按年份校正）', '↑↓ change in success if added (year-adjusted)') : tx('↑↓ 相对大盘的成功率（按年份校正）', '↑↓ success vs the market (year-adjusted)')}</small>`;
+  const THIN_TIP = () => tx('和当前组合合起来数据不足：2018–24 年不到 40 款，或成功不到 5 款', 'Too little data with the current combo: under 40 games in 2018–24, or under 5 that succeeded');
+  // the tags a liked game offers to the combo: its eight most prominent, less those already in
+  const offered = r => DB.game(r).tags.slice(0, 8).filter(t => !S.combo.includes(t));
   function benchCard(r) {
     const g = DB.game(r), lane = S.combo.length ? DB.withTags(S.combo) : null, k = def();
     const inLane = !!lane && Array.prototype.includes.call(lane, r), miss = S.combo.filter(t => !g.tags.includes(t));
@@ -273,26 +295,54 @@ export function createStudio(host) {
     const ok = g[k] ? tx('达到当前成功标准', 'meets the current success bar') : tx('未达到当前成功标准', 'below the current success bar');
     return `<div class="st-bench"><b>${esc(g.n)}</b> · ${g.y} · ${fmt(g.rv)} ${tx('条评价', 'reviews')}${rank} · ${pc(g.p, 0)} ${tx('好评', 'positive')} · ${g.c ? money(g.c) : FREE()} · ${g.nl} ${tx('种语言', 'languages')} · ${ok}${tx('。', '.')}
       ${!S.combo.length ? tx('先选一条赛道，才能和同赛道游戏比较；也可以直接点下面它的标签。', 'Pick a lane to compare it with games in that lane, or start from one of its tags below.') : inLane ? '' : tx(`它不在当前赛道（缺少 ${miss.map(esc).join('、')}）。`, `It is not in this lane (missing ${miss.map(esc).join(', ')}).`)}
-      <span class="st-btags">${tx('它的标签：', 'Its tags:')} ${g.tags.slice(0, 8).map(t => S.combo.includes(t) ? `<em>${esc(t)}</em>` : `<button type="button" data-add="${esc(t)}" title="${tx('加入组合', 'Add to the combo')}">+ ${esc(t)}</button>`).join(' ')}</span></div>`;
+      <span class="st-btags">${tx('它的标签：', 'Its tags:')} ${g.tags.slice(0, 8).map(t => S.combo.includes(t)   // chosen looks like the chosen game above: dark, with a ✓; a click takes it out
+        ? `<button type="button" class="on" data-rm="${esc(t)}" aria-pressed="true" title="${tx('已在组合里，点击移除', 'In the combo; click to remove it')}">✓ ${esc(t)}</button>`
+        : !roomFor(t) ? `<button type="button" class="thin" data-add="${esc(t)}" aria-pressed="false" title="${THIN_TIP()}">+ ${esc(t)}</button>`
+        : (() => { const o = withOne(t), [cls, mark] = moveMark(o.ratio, room().base);   // the same tint as Try adding
+            return `<button type="button"${cls ? ` class="${cls}"` : ''} data-add="${esc(t)}" aria-pressed="false" title="${tx('加入组合', 'Add to the combo')} · ${moveTip(o, room().base)}">+ ${esc(t)}${mark ? `<small>${mark}</small>` : ''}</button>`; })()).join(' ')}${offered(r).some(roomFor) ? ' ' + moveKey() : ''}</span>
+      ${offered(r).some(t => !roomFor(t)) ? `<small class="st-thin-note">${tx('灰色：加上它数据不足（2018–24 年不到 40 款或成功不到 5 款），结论不可靠；仍可点击加入。', 'Grey: too little data with it (under 40 games in 2018–24, or under 5 successes) to judge; you can still add it.')}</small>` : ''}</div>`;
   }
+  // the liked games, one of which can be the benchmark; liked tags come in as cards, from ♥ Liked (comboBar)
   function watchedLanes() {
-    const w = watch.get(), ts = w.tags.filter(DB_TAG_OK), gs = w.games.map(rowOfAppid).filter(r => r != null);
+    const gs = watch.get().games.map(rowOfAppid).filter(r => r != null);
     if (S.bench != null && !gs.includes(S.bench)) S.bench = null;
-    const games = gs.length ? `<div class="st-presets st-watch">${tx('我感兴趣的游戏（对标）：', 'Games you liked (benchmarks):')} ${gs.map(r => `<button type="button" data-bench="${r}" class="${S.bench === r ? 'on' : ''}" aria-pressed="${S.bench === r}">${esc(DB.name(r))}</button>`).join('')}</div>${S.bench != null ? benchCard(S.bench) : ''}` : '';
-    if (!ts.length) return games;
-    return games + `<div class="st-presets st-watch">${tx('我感兴趣的标签：', 'Tags you liked:')} ${ts.map(t => `<span class="st-wchip"><button type="button" data-preset="${esc(t)}" title="${tx('换成这条赛道', 'Switch to this lane')}">${esc(t)}</button>${S.combo.includes(t) ? '' : `<button type="button" class="st-wadd" data-add="${esc(t)}" aria-label="${tx('加入组合', 'Add to the combo')} ${esc(t)}" title="${tx('加入当前组合', 'Add to the current combo')}">+</button>`}</span>`).join('')}</div>`;
+    // a game is greyed when every tag it offers would leave the combo too thin to judge (one with nothing to offer is not)
+    const spent = r => { const ts = offered(r); return ts.length > 0 && ts.every(t => !roomFor(t)); };
+    return gs.length ? `<div class="st-presets st-watch">${tx('我感兴趣的游戏（对标）：', 'Games you liked (benchmarks):')} ${gs.map(r => { const thin = spent(r);
+      return `<button type="button" data-bench="${r}" class="${S.bench === r ? 'on' : ''}${thin ? ' thin' : ''}" aria-pressed="${S.bench === r}"${thin ? ` title="${tx('它的标签加进当前组合，数据都不足', 'None of its tags leaves enough data when added to the current combo')}"` : ''}>${S.bench === r ? '✓ ' : ''}${esc(DB.name(r))}</button>`; }).join('')}</div>${S.bench != null ? benchCard(S.bench) : ''}` : '';
   }
-  function comboBar() {
-    return `<div class="st-combo"><span class="lab">${tx('组合', 'Combo')}</span>
-      ${S.combo.map(t => `<span class="st-chip" style="--fc:${tagColor(t)}">${esc(t)}<button type="button" data-rm="${esc(t)}" aria-label="${tx('移除', 'Remove')} ${esc(t)}">×</button></span>`).join('')}
-      <input id="stAdd" list="stTags" placeholder="${S.combo.length ? tx('+ 再加一个标签', '+ add another tag') : tx('输入一个标签，例如 Card Game', 'Type a tag, e.g. Card Game')}" aria-label="${tx('添加标签', 'Add a tag')}"></div>
-      <div class="st-presets">${tx('试试：', 'Try:')} ${PRESETS.map(p => `<button type="button" data-preset="${esc(p.join('|'))}">${esc(p.join(' + '))}</button>`).join('')}</div>${watchedLanes()}`;
+  // A tag as a card, the same in both step 1s: its building, name, game count and family. The × takes it out
+  // (rm names the attribute the step listens for), and with a mouse the card drags to ♥ Liked to keep it.
+  function tagSeed(t, rm) {
+    const f = famOf(t), icon = host.tagIcon?.(t);
+    return `<div class="st-seed st-tagc"${canDrag.matches ? ` draggable="true" data-drag-like="${esc('tags:' + t)}" title="${tx('可拖到左侧「♥ 我喜欢的」收藏', 'Drag to ♥ Liked to keep it')}"` : ''}><span class="st-tpic" style="--fc:${famColor(f)}">${icon ? `<img src="${icon}" alt="" draggable="false">` : ''}</span><div><b>${esc(tagLabel(t))}</b><span>${fmt(tagCount(t))} ${tx('款', 'games')} · ${esc(famName(f))}</span></div><button type="button" ${rm}="${esc(t)}" aria-label="${tx('移除', 'Remove')} ${esc(tagLabel(t))}">×</button></div>`;
+  }
+  let tagN = null;
+  const tagCount = t => (tagN ??= new Map()).get(t) ?? tagN.set(t, DB.withTags([t]).length).get(t);
+  // Try: presets while the combo is empty; then the tags that most often go with it and still leave enough data to judge
+  function tryRow(L) {
+    if (!S.combo.length || !L) return `<div class="st-presets">${tx('试试：', 'Try:')} ${PRESETS.map(p => `<button type="button" data-preset="${esc(p.join('|'))}">${esc(p.join(' + '))}</button>`).join('')}</div>`;
+    const ts = L.comp.filter(enough).sort((a, b) => b.n - a.n).slice(0, 6), P = L.all.ratio;
+    return `<div class="st-presets">${tx('试试加上：', 'Try adding:')} ${ts.length ? ts.map(c => { const [cls, mark] = moveMark(c.ratio, P);
+      return `<button type="button" class="st-try ${cls}" data-add="${esc(c.tag)}" title="${moveTip(c, P)}">+ ${esc(c.tag)}${mark ? `<small>${mark}</small>` : ''}</button>`; }).join('')
+      + moveKey()
+      : `<span>${tx('再加任何一个标签，数据都不够判断。', 'Any one more tag leaves too little data to judge.')}</span>`}</div>`;
+  }
+  // Step 1 of Plan takes cards like Find's step 1: tags dropped (or clicked) in ♥ Liked join the combo, a game becomes
+  // the benchmark. There are too many tags to lay them all out, so the search box stays.
+  function comboBar(L) {
+    return `<div class="st-card st-in st-lanein" id="stIn" data-drop="${tx('松手：标签加入组合，游戏作为对标', 'Drop: a tag joins the combo, a game becomes the benchmark')}">
+      <div class="st-search"><input id="stQ" autocomplete="off" placeholder="${S.combo.length ? tx('搜索标签，再加一个…', 'Search a tag to add another…') : tx('搜索一个标签，例如 Card Game', 'Search a tag, e.g. Card Game')}" aria-label="${tx('搜索标签', 'Search a tag')}"><div class="st-sugg" id="stSugg" role="listbox"></div></div>
+      <p class="st-drop-hint">${canDrag.matches ? `<i>⠿</i>${tx('也可以从左侧「♥ 我喜欢的」拖入卡片（或点它）：标签加入组合，游戏作为对标；这里的卡片也能拖回去收藏', 'Or drag cards in from ♥ Liked (or click them): a tag joins the combo, a game becomes the benchmark; cards here can be dragged back to keep them')}` : tx('也可以点「♥ 我喜欢的」里的卡片：标签加入或移出组合，游戏作为对标', 'Or tap a card in ♥ Liked: a tag joins or leaves the combo, a game becomes the benchmark')}</p>
+      <h4 class="st-sub">${tx('组合', 'Combo')}<small>${S.combo.length > 1 ? tx('游戏须同时带有这些标签', 'a game must carry all of them') : ''}</small></h4>
+      <div class="st-seeds">${S.combo.map(t => tagSeed(t, 'data-rm')).join('') || `<p class="st-slot">${tx('还没有标签。搜索一个，或从「♥ 我喜欢的」拖进来。', 'No tags yet. Search for one, or drag one in from ♥ Liked.')}</p>`}</div>
+      ${tryRow(L)}${watchedLanes()}</div>`;
   }
   // Two separate judgements, so performance and crowding never contradict each other or the chart.
   const CROWDED = .01;   // >= 1% of a year's new releases (about 125+ games in 2024); the same split as the lane map
   function verdictOf(L) {
     const { all, years, growth } = L, last = years[years.length - 1];
-    const perf = all.n < 40 || all.O < 5 ? ['thin', tx('样本太少，难下结论', 'Too few games to judge')]
+    const perf = !enough(all) ? ['thin', tx('样本太少，难下结论', 'Too few games to judge')]
       : all.hi < 1 ? ['red', tx('低于大盘', 'Below the market')]
       : all.lo > 1 ? ['blue', tx('跑赢大盘', 'Beats the market')] : ['flat', tx('和大盘差不多', 'About the market')];
     // level (share of 2024 releases) plus direction (2022–24 vs 2018–20 average share), so a growing lane never reads as settled
@@ -347,7 +397,7 @@ export function createStudio(host) {
   }
   function renderLane() {
     const body = $('stBody'), notice = S.notice && S.notice.key === S.combo.join('|') ? `<div class="st-notice" role="status">${S.notice.html}</div>` : '';
-    if (!S.combo.length) { body.innerHTML = notice + comboBar() + `<div class="st-empty">${tx('先选一个标签，看看它的赛道。', 'Pick a tag to see its lane.')}</div>`; wireLane(); $('stAdd').focus(); return; }
+    if (!S.combo.length) { body.innerHTML = notice + comboBar() + `<div class="st-empty">${tx('先选一个标签，看看它的赛道。', 'Pick a tag to see its lane.')}</div>`; wireLane(); $('stQ').focus(); return; }
     const L = laneData(S.combo), [[pk, pt], [ck, ct]] = verdictOf(L), y0 = L.years[0], y1 = L.years[L.years.length - 1];
     const name = S.combo.map(esc).join('<span class="plus">+</span>');
     const lede = L.all.n === 0 ? tx('2018–2024 年没有同时带这些标签的游戏。', 'No game released 2018–2024 carries all of these tags.') : tx(
@@ -355,7 +405,7 @@ export function createStudio(host) {
       `<b>${fmt(L.all.n)}</b> games came out 2018–2024. Adjusted for release year, they ${defTxt()} <b>${times(L.all.ratio)}</b> as often as the average Steam game (95% range ${times(L.all.lo)}–${times(L.all.hi)}). Their share of new releases went from <b>${pc(y0.share, 2)}</b> in 2018 to <b>${pc(y1.share, 2)}</b> in 2024${L.early.ratio != null && L.late.ratio != null ? `, and the edge moved from <b>${times(L.early.ratio)}</b> (2018–20) to <b>${times(L.late.ratio)}</b> (2022–24)` : ''}.`);
     const kpi = (k, v, d, cls = '') => `<div class="st-kpi ${cls}"><div class="k">${k}</div><div class="v">${v}</div><div class="d">${d}</div></div>`;
     const onMap = S.combo.length === 1 && T[S.combo[0]], [ocB, ocWhy] = oceanBadge();
-    body.innerHTML = notice + comboBar() + `
+    body.innerHTML = notice + comboBar(L) + `
       <section class="st-hero"><div>
           <span class="st-verdict ${pk}"><i></i>${pt}</span> <span class="st-verdict ${ck}"><i></i>${ct}</span>${ocB}
           <h1>${name}</h1>${onMap ? `<button type="button" class="st-link st-onmap" data-onmap="${esc(S.combo[0])}">${tx(`在地图上看「${esc(T[S.combo[0]].name)}」展馆 ↗`, `See its pavilion on the map ↗`)}</button>` : ''}<p class="st-lede">${lede}</p>${ocWhy}</div>
@@ -396,13 +446,27 @@ export function createStudio(host) {
       const bn = e.target.closest('[data-bench]'); if (bn) { S.bench = S.bench === +bn.dataset.bench ? null : +bn.dataset.bench; render(); const b = root.querySelector(`[data-bench="${bn.dataset.bench}"]`); if (b) b.focus(); return; }
       const rm = e.target.closest('[data-rm]'), add = e.target.closest('[data-add]'), pre = e.target.closest('[data-preset]');
       if (rm) { S.combo = S.combo.filter(t => t !== rm.dataset.rm); render(); }
-      else if (add) { if (!S.combo.includes(add.dataset.add)) S.combo.push(add.dataset.add); hideTip(); render(); root.scrollTo({ top: 0, behavior: 'smooth' }); }
+      else if (add) {   // a search result keeps the search going; anything further down goes back up to the combo
+        const searching = !!add.closest('#stSugg');
+        if (!S.combo.includes(add.dataset.add)) S.combo.push(add.dataset.add); hideTip(); render();
+        if (searching) $('stQ').focus(); else root.scrollTo({ top: 0, behavior: 'smooth' });
+      }
       else if (pre) { S.combo = pre.dataset.preset.split('|'); render(); }
     };
-    const inp = $('stAdd');
-    const commit = () => { const v = inp.value.trim(), t = tagList.find(x => x.toLowerCase() === v.toLowerCase()); if (t && !S.combo.includes(t)) { S.combo.push(t); render(); $('stAdd').focus(); } };
-    inp.addEventListener('change', commit);
-    inp.addEventListener('keydown', e => { if (e.key === 'Enter') commit(); if (e.key === 'Backspace' && !inp.value && S.combo.length) { S.combo.pop(); render(); $('stAdd').focus(); } });
+    // the tag search: English or Chinese names, best match first, then the bigger tags
+    const q = $('stQ'), sug = $('stSugg');
+    let tm = 0;
+    q.addEventListener('input', () => { clearTimeout(tm); tm = setTimeout(() => {
+      const ql = q.value.trim().toLowerCase(), at = t => Math.min(...[t, T[t]?.zh || '', T[t]?.name || ''].map(s => { const i = s.toLowerCase().indexOf(ql); return i < 0 ? 99 : i; }));
+      const hits = ql ? tagList.filter(t => !S.combo.includes(t) && at(t) < 99).sort((a, b) => at(a) - at(b) || tagCount(b) - tagCount(a)).slice(0, 6) : [];
+      sug.innerHTML = hits.map(t => `<button type="button" role="option" data-add="${esc(t)}"><b>${esc(tagLabel(t))}</b><span>${lang === 'zh' && tagLabel(t) !== t ? esc(t) + ' · ' : ''}${fmt(tagCount(t))} ${tx('款', 'games')}</span></button>`).join('')
+        || (ql ? `<div class="st-none">${tx(`没找到标签“${esc(q.value.trim())}”。试试英文名，或名字的一部分。`, `No tag matches “${esc(q.value.trim())}”. Try part of its name.`)}</div>` : '');
+      sug.classList.toggle('open', !!sug.innerHTML); }, 120); });
+    q.addEventListener('keydown', e => {
+      if (e.key === 'Enter') sug.querySelector('[data-add]')?.click();
+      if (e.key === 'Escape') sug.classList.remove('open');
+      if (e.key === 'Backspace' && !q.value && S.combo.length) { S.combo.pop(); render(); $('stQ').focus(); }
+    });
   }
 
   // ---------- step 2: compare plans ----------
@@ -578,8 +642,7 @@ export function createStudio(host) {
     const dragAttr = spec => drag ? ` draggable="true" data-drag-like="${esc(spec)}" title="${tx('可拖到左侧「♥ 我喜欢的」收藏', 'Drag to ♥ Liked to keep it')}"` : '';
     const gameCard = r => { const x = g(r);
       return `<div class="st-seed"${dragAttr('games:' + x.appid)}><div class="st-game sm">${coverHtml(x)}</div><div><b>${esc(x.n)}</b><span>${x.y} · ${x.p == null ? '—' : pc(x.p, 0)} ${tx('好评', 'positive')}</span></div><button type="button" data-unseed="${r}" aria-label="${tx('移除', 'Remove')} ${esc(x.n)}">×</button></div>`; };
-    const tagCard = t => { const f = famOf(t), icon = host.tagIcon?.(t);
-      return `<div class="st-seed st-tagc"${dragAttr('tags:' + t)}><span class="st-tpic" style="--fc:${famColor(f)}">${icon ? `<img src="${icon}" alt="" draggable="false">` : ''}</span><div><b>${esc(tagLabel(t))}</b><span>${fmt(DB.withTags([t]).length)} ${tx('款', 'games')} · ${esc(famName(f))}</span></div><button type="button" data-unptag="${esc(t)}" aria-label="${tx('移除', 'Remove')} ${esc(tagLabel(t))}">×</button></div>`; };
+    const tagCard = t => tagSeed(t, 'data-unptag');
     const slot = (k, words) => `<p class="st-slot">${words}</p>`;
     const step = (n, title, cap) => `<h3 class="st-step"><i class="st-n">${n}</i>${title}</h3>${cap ? `<p class="st-stepcap">${cap}</p>` : ''}`;
     const pool = S.ptags.length ? tx(`带有${tagsSaid(S.ptags)}中任一标签`, `carrying any of ${tagsSaid(S.ptags)}`) : '';
@@ -737,11 +800,12 @@ export function createStudio(host) {
   }
   const togglePtag = t => { S.ptags = S.ptags.includes(t) ? S.ptags.filter(x => x !== t) : [...S.ptags, t]; };
   const addSeed = r => { if (!S.seeds.includes(r)) { if (S.seeds.length >= 5) S.seeds[4] = r; else S.seeds.push(r); } };   // five at most: the last gives way
-  // a card dropped on step 1: a game joins its games (the fifth is replaced when full), a tag its tags
+  // A card dropped on step 1. In Find a game joins its games (the fifth is replaced when full) and a tag its tags;
+  // in Plan a tag joins the combo and a game becomes the benchmark.
   function useDropped(spec) {
-    const [k, id] = spec.split(/:(.*)/s);
-    if (k === 'games') { const r = rowOfAppid(id); if (r == null) return; addSeed(r); }
-    else if (k === 'tags' && DB_TAG_OK(id)) { if (!S.ptags.includes(id)) S.ptags.push(id); }
+    const [k, id] = spec.split(/:(.*)/s), plan = S.mode !== 'player';
+    if (k === 'games') { const r = rowOfAppid(id); if (r == null) return; if (plan) S.bench = r; else addSeed(r); }
+    else if (k === 'tags' && (plan ? DB.tags.includes(id) : DB_TAG_OK(id))) { const list = plan ? S.combo : S.ptags; if (!list.includes(id)) list.push(id); }
     else return;
     try { localStorage.setItem('city-dragged', '1'); } catch (err) {}
     rerenderKeepingInput();
@@ -1052,12 +1116,12 @@ export function createStudio(host) {
   // what a click on each row does here, and which rows are in use, without rebuilding the list (that would drop keyboard focus)
   function markSide() {
     const body = $('lsBody'); if (!body) return;
-    // In Find a game the list's cards can be dragged into step 1 (a click does the same, one at a time)
-    const intoFind = S.open && DB && S.mode === 'player' && canDrag.matches;
-    body.querySelectorAll('.ls-card').forEach(li => { const ok = intoFind && (li.dataset.t ? DB_TAG_OK(li.dataset.t) : rowOfAppid(li.dataset.a) != null);
+    // On step 1 of Find a game or of Plan a game the list's cards can be dragged in (a click does the same, one at a time)
+    const p = S.mode === 'player', intoStep1 = S.open && DB && canDrag.matches && (p || S.view === 'lane');
+    body.querySelectorAll('.ls-card').forEach(li => { const ok = intoStep1 && (li.dataset.t ? (p ? DB_TAG_OK(li.dataset.t) : DB.tags.includes(li.dataset.t)) : rowOfAppid(li.dataset.a) != null);
       li.draggable = ok; if (ok) li.dataset.dragLike = li.dataset.k; else delete li.dataset.dragLike; });
     if (S.open && DB) {
-      const p = S.mode === 'player', pick = { tags: t => p ? S.ptags.includes(t) : S.combo.includes(t), games: r => p ? S.seeds.includes(r) : S.bench === r };
+      const pick = { tags: t => p ? S.ptags.includes(t) : S.combo.includes(t), games: r => p ? S.seeds.includes(r) : S.bench === r };
       body.querySelectorAll('.ls-tag').forEach(li => { const t = li.dataset.t, on = pick.tags(t), b = li.querySelector('.ls-open');
         li.classList.toggle('cur', on); b.setAttribute('aria-pressed', on); b.disabled = !DB.tags.includes(t);
         b.title = p ? (on ? tx('从推荐依据里移除', 'Remove from Recommend based on') : tx('加入推荐依据', 'Add to Recommend based on')) : (on ? tx('从组合里移除', 'Remove from the combo') : tx('加入组合', 'Add to the combo')); });
