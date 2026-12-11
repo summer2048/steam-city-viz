@@ -1,5 +1,5 @@
 // One orthographic camera serves every zoom level. Survey pins and buildings have separate positions.
-import {cityLife,paintAnimal} from './tag-life.js?v=studio-32';
+import {cityLife,paintAnimal} from './tag-life.js?v=studio-33';
 import {routePainter} from './tag-routes.js';
 import {createTerrain} from './tag-terrain.js';
 const BASE = 'data/tag-atlas/';

@@ -1,4 +1,4 @@
-import {drawBalloon,makeCloud,INK} from './draw.js';
+import {drawBalloon,makeCloud} from './draw.js';
 import {mapGround} from './tag-routes.js';
 import {createSea} from './tag-sea.js?v=studio-31';
 
@@ -65,38 +65,6 @@ export function solarMatrix(time){
   return [(-.2064-.025*dx)/det,(-.006-.025*dy)/det,(.473+.86*dx)/det,(.01375+.86*dy)/det];
 }
 
-// A small steam dirigible in the balloon's colours, nose to the right: cream envelope with red bands, a cabin with a
-// pusher screw, and a funnel whose puffs stream back along the hull. Drawn about its centre, 1 unit = 1 px at k=1.
-function airship(g,x,y,k,time){
-  g.save();g.translate(x,y);g.scale(k,k);g.lineJoin='round';g.lineCap='round';
-  const hull=()=>{g.beginPath();g.ellipse(0,0,46,14,0,0,tau);};
-  // Fins first, so the hull overlaps their roots.
-  g.fillStyle='#c8553d';g.strokeStyle=INK;g.lineWidth=1.4;
-  for(const d of [-1,1]){g.beginPath();g.moveTo(-34,d*6);g.lineTo(-55,d*18);g.lineTo(-50,d*3);g.closePath();g.fill();g.stroke();}
-  hull();g.fillStyle='#e9dfc8';g.fill();
-  g.save();hull();g.clip();
-  g.fillStyle='#c8553d';for(const b of [-26,-2,22])g.fillRect(b,-16,7,32);
-  g.fillStyle='rgba(255,255,255,.28)';g.beginPath();g.ellipse(-4,-7,30,3.6,0,0,tau);g.fill();
-  g.fillStyle='rgba(23,26,46,.17)';g.beginPath();g.ellipse(3,9,46,8,0,0,tau);g.fill();
-  g.restore();
-  hull();g.strokeStyle=INK;g.lineWidth=1.6;g.stroke();
-  // Cabin, hung on two struts, with lit windows and a funnel.
-  g.lineWidth=1.1;g.beginPath();g.moveTo(-10,13);g.lineTo(-8,19);g.moveTo(10,13);g.lineTo(8,19);g.stroke();
-  g.fillStyle='#7a553c';g.beginPath();g.rect(-12,19,24,7);g.fill();g.lineWidth=1.3;g.stroke();
-  g.fillStyle='#ffd27a';for(const wx of [-7,-1,5])g.fillRect(wx,21,3,2.6);
-  g.fillStyle='#4b3a33';g.fillRect(6,15,3,4.5);
-  // The screw spins behind the cabin.
-  const blade=6*Math.abs(Math.sin(time*14));
-  g.fillStyle='rgba(23,26,46,.55)';g.beginPath();g.ellipse(-15,22.5,1.6,Math.max(.8,blade),0,0,tau);g.fill();
-  g.lineWidth=1;g.beginPath();g.moveTo(-12,22.5);g.lineTo(-15,22.5);g.stroke();
-  for(let i=0;i<4;i++){
-    const p=(time*.55+i/4)%1,r=1.6+p*4.2,a=(1-p)*Math.min(1,p*6);
-    g.strokeStyle='rgba(23,26,46,'+(.45*a).toFixed(3)+')';g.fillStyle='rgba(252,249,243,'+(.9*a).toFixed(3)+')';
-    g.beginPath();g.arc(7.5-p*30,14-p*7-Math.sin(p*6+time)*1.2,r,0,tau);g.fill();g.lineWidth=1;g.stroke();
-  }
-  g.restore();
-}
-
 export function cityLife(sky,nav,objects,request,landscape=null,bounds=null){
   const walkers=makeWalkers(nav.animals);
   const skyContext=sky.getContext('2d'),clouds=[makeCloud(1),makeCloud(2),makeCloud(3)];
@@ -160,21 +128,16 @@ export function cityLife(sky,nav,objects,request,landscape=null,bounds=null){
       g.globalAlpha=1;
     }
     const parallax=focus[0]*s*.09,drift=time*.006;
-    // Where the balloon and the dirigible fly: the dirigible crosses high and slow, smaller than the balloon so it reads
-    // as farther off (a full pass takes ~7 minutes).
-    const span=w+260,ax=wrap(.62+time*.0024-parallax*.6/span)*span-130,ay=h*(zoom<2?.2:.15)+5*Math.sin(time*.21)-focus[1]*s*.004;
-    const ak=clamp(w/1150,.47,.8)*(zoom<2?.56:.46);
-    const x=wrap(.26+time*.0037-parallax/(w+100))*(w+100)-45;
-    const y=h*.105+9*Math.sin(time*.30)+6*Math.cos(time*.12);
-    const size=clamp(w/1150,.47,.80)*(zoom<2?1:.76);
     for(let i=0;i<3;i++){
       const size=Math.min(w*.27,183)*(1+i*.14),x=wrap(.13+i*.41+drift*(.55+i*.13)-parallax/(w+size))*(w+size)-size;
       const y=h*(.028+i*.052)+6*Math.sin(time*.05+i)-focus[1]*s*.007;
       g.globalAlpha=zoom<2?.45:.22;g.drawImage(clouds[i],x,y,size,size*.36);
     }
     g.globalAlpha=1;
-    airship(g,ax,ay,ak,time);
     sea?.gulls(g,view,time);
+    const x=wrap(.26+time*.0037-parallax/(w+100))*(w+100)-45;
+    const y=h*.105+9*Math.sin(time*.30)+6*Math.cos(time*.12);
+    const size=clamp(w/1150,.47,.80)*(zoom<2?1:.76);
     // The air layer stays transparent to mouse and touch picking.
     g.save();g.translate(x,y);g.scale(size,size);drawBalloon(g,0,0,.048*Math.sin(time*.47),time,.05);g.restore();
   }

@@ -1,7 +1,7 @@
 import {mapGround} from './tag-projection.js';
 import {lang} from './draw.js';
 import {esc} from './explore.js?v=20261114a';
-import {createMapView} from './tag-map-view.js?v=studio-32';   // keyed: this file calls APIs added with them, so stale copies must not load
+import {createMapView} from './tag-map-view.js?v=studio-33';   // keyed: this file calls APIs added with them, so stale copies must not load
 import {createStudio} from './studio.js?v=studio-30';
 
 const base='data/tag-atlas/';
