@@ -1,8 +1,9 @@
 import {mapGround} from './tag-projection.js';
 import {lang} from './draw.js';
 import {esc} from './explore.js?v=20261114a';
-import {createMapView} from './tag-map-view.js?v=studio-33';   // keyed: this file calls APIs added with them, so stale copies must not load
-import {createStudio} from './studio.js?v=studio-30';
+import {createMapView} from './tag-map-view.js?v=cadence-41';
+import {createTimeline} from './tag-time.js?v=cadence-41';
+import {createStudio} from './studio.js?v=stages-35';
 
 const base='data/tag-atlas/';
 const say=(zh,en)=>lang==='zh'?zh:en;
@@ -42,9 +43,9 @@ const TILES=[
   ['g',()=>say('流水估算','Est. gross'),g=>Math.pow((g.g??0)+5e4,.5)],
 ];
 
-export function createTagAtlas({onExit}){
+export function createTagAtlas({onExit,onMode}){
   const root=document.querySelector('#tag-atlas'), el=s=>root.querySelector(s);
-  const canvas=el('canvas'), panel=el('.atlas-panel'), q=el('.atlas-query'), results=el('.atlas-results');
+  const canvas=el('.atlas-canvas'), panel=el('.atlas-panel'), q=el('.atlas-query'), results=el('.atlas-results');
   // The cover shelf: a pavilion's games as large covers, the second level of choosing (pavilion, then game). On a wide
   // screen it rises over the lower map; on a phone it follows the details in the bottom panel.
   // The cover wall, the second level of choosing (pavilion, then game). As in the Galaxy: one page of a pavilion's
@@ -55,7 +56,7 @@ export function createTagAtlas({onExit}){
   shelf.className='atlas-shelf';shelf.hidden=true;
   let shelfEpoch=0, shelfKey=null, shelfPick=[], shelfSize=new Map();
   const shelfFit=new ResizeObserver(()=>layoutShelf());
-  let atlas, view, studio, active=false, selected=null, intersect=null, district=false, game=null, page=0, metric='r';
+  let atlas, view, studio, timeline, active=false, selected=null, intersect=null, district=false, game=null, page=0, metric='r';
   let nav, catalogRequest, gamesRequest, rows, coverCache, status='', epoch=0;
   // the tagged entries no pavilion holds (none of their tags has one), so search can still explain them
   let offRequest, offRows, mapFold, offFold, offGame=null;
@@ -82,6 +83,7 @@ export function createTagAtlas({onExit}){
     if(!block){peek.replaceChildren();return;}
     const items=atlas.tags.filter(t=>t.block===id).sort(streetOrder);
     peek.innerHTML='<header><h2>'+say('街坊 ','Block ')+block.id.slice(1)+'</h2><span>'+items.length+say(' 座展馆',' pavilions')+'</span></header>'+
+      '<p class="atlas-key">'+say('这是由相邻展馆组成的街坊。点街坊放大，或选下方标签进馆。','A block groups nearby buildings. Click it to zoom in or choose a tag below to enter.')+'</p>'+
       '<ul>'+items.map((t,i)=>'<li><button type="button" data-tag="'+t.id+'" data-pavilion="'+t.id+'"><b>'+String(i+1)+'</b>'+namePair(t)+'</button></li>').join('')+'</ul>';
     peek.scrollTop=0;
   }
@@ -92,12 +94,14 @@ export function createTagAtlas({onExit}){
       action('dismiss-choices','×','aria-label="'+say('关闭','Close')+'"')+'</header>'+ids.map(id=>'<button type="button" data-'+(kind==='walk'?'tag':'trace')+'="'+id+'">'+namePair(byId.get(id))+'</button>').join('');
   }
   function motionLabel(enabled){
+    timeline?.motion(enabled);
     const button=el('.atlas-motion');button.textContent=enabled?say('Ⅱ 暂停动态','Ⅱ Pause motion'):say('▷ 开启动态','▷ Play motion');
     button.title=say('太阳方位 · 暂停或恢复地图动态','Sun position · Pause or resume map motion');
     button.setAttribute('aria-pressed',String(enabled));
   }
   // The map's top-left ×: leaves an open block or lets go of the open pavilion, keeping the camera where it is.
   function blockControl(){
+    timeline?.select(byId.get(selected));
     const button=el('.atlas-exit-block'),t=!activeBlock&&byId.get(selected);button.hidden=!activeBlock&&!t;
     if(activeBlock)button.innerHTML='<b aria-hidden="true">×</b><span>'+say('退出街坊 ','Leave block ')+activeBlock.slice(1)+'</span><kbd>Esc</kbd>';
     else if(t)button.innerHTML='<b aria-hidden="true">×</b><span>'+say('取消选中 ','Deselect ')+esc(label(t))+'</span><kbd>Esc</kbd>';
@@ -110,9 +114,14 @@ export function createTagAtlas({onExit}){
   }
   function hoverStatus(tag){
     const tip=el('.atlas-help');
+    const hint={
+      overview: say('拖动平移 · 滚轮缩放 · 点建筑或街坊','Drag to pan · Scroll to zoom · Click a building or block'),
+      dense: say('点一座建筑，浏览这类游戏','Choose a building to browse its games'),
+      tag: say('点 ♡ 收藏类别 · 点封面看游戏','♡ saves the tag · Click a game cover'),
+      game: say('收藏游戏后，去「做游戏」或「找游戏」','Save a favorite, then choose Plan or Find'),
+    }[root.dataset.view];
     tip.classList.toggle('active',Boolean(tag));
-    tip.textContent=tag?label(tag):
-      (canDrag.matches?say('拖动平移 · 滚轮缩放 · 按住建筑可拖进「我喜欢的」','Drag to pan · Scroll to zoom · Hold a building to drag it to Liked'):say('拖动平移 · 滚轮或双指缩放 · 喜欢的点 ♡','Drag to pan · Scroll or pinch to zoom · Tap ♡ on what you like'));
+    tip.textContent=tag?label(tag):hint||'';
   }
   const card=document.createElement('div');card.className='atlas-hovercard';card.hidden=true;card.setAttribute('aria-hidden','true');root.appendChild(card);
   let stats, statsRequest, cardTag=null, overMap=false, pointer=[0,0];
@@ -127,6 +136,7 @@ export function createTagAtlas({onExit}){
     cardTag=tag&&overMap?tag:null;card.hidden=!cardTag;if(!cardTag)return;loadStats();
     const s=stats?.get(tag.id),block=blockById.get(tag.block);
     const lines=[
+      [say('当年发行','Selected year'),timeline.reading(tag)],
       [say('游戏','Games'),s?count(s.games)+'<small>'+say(' 款 · 全部年份',' · every year')+'</small>':'…'],
       [say('新游戏占比*','New releases*'),pct(tag.recent)+'<small>'+say(' · 2022–24 年',' · 2022–24')+'</small>'],
       [say('500 评价达标率*','Reach 500 reviews*'),pct(tag.rate)],
@@ -224,11 +234,14 @@ export function createTagAtlas({onExit}){
     root.dataset.lang=lang;
     el('[data-do="exit"]').textContent=say('← 年代长卷','← Timeline');
     el('.atlas-heading').textContent=say('游戏标签地图','Game Tag Atlas');
-    el('.atlas-period').textContent=say('Steam 游戏  /  位置按 2018–2024 年发行计算','Steam games  /  placed by 2018–2024 releases');
+    el('.atlas-period').textContent=say('02　逛展馆 · 2018–2024 年发行数据','02　Explore · 2018–2024 releases');
     q.placeholder=say('搜索标签、馆名或游戏','Find a tag, pavilion or game');q.setAttribute('aria-label',q.placeholder);
     el('[data-do="language"]').textContent=say('English','中文');
     el('.atlas-y').textContent=say('↑  2022–2024 年发行占比','↑  Released in 2022–2024');
+    el('.atlas-glossary summary').innerHTML=say('指标说明','Metric definitions')+
+      '<span class="atlas-size-key">'+say('建筑越大，当年新作越多','Larger building = more releases that year')+'</span>';
     el('.atlas-notes').innerHTML=[
+      say('<b>建筑大小</b>　按所选年份带该标签的新作数缩放，使用对数刻度。年份之间按相邻两年的发行数线性插值，≈ 表示估算。全城按游戏去重。坐标固定，馆内游戏涵盖所有年份。','<b>Building size</b> follows a logarithmic scale for releases with each tag in the selected year. Values marked ≈ are linear estimates between annual counts. City totals count each game once. Positions stay fixed and pavilions include all years.'),
       say('<b>新游戏占比</b>：2018–2024 年发行的游戏中，2022–2024 年发行的份额，即地图纵轴','<b>New releases</b>: the 2022–24 share of 2018–24 releases, the map\'s vertical axis'),
       say('<b>500 评价达标率</b>：游戏达到 500 条评价的比例，按发行年份校正，即地图横轴','<b>Reach 500 reviews</b>: the share of games reaching 500 reviews, adjusted for release year, the horizontal axis'),
       say('<b>平均好评率</b>：评价满 10 条的游戏，其好评比例的平均值','<b>Average positive</b>: the mean positive-review share of games with 10 or more reviews'),
@@ -243,50 +256,65 @@ export function createTagAtlas({onExit}){
     hoverStatus(null);blockControl();motionLabel(view?.motionEnabled()??!matchMedia('(prefers-reduced-motion: reduce)').matches);
   }
   function landmark(t,i){
-    return '<button class="landmark" data-tag="'+t.id+'">'+image(t.id)+'<span><small>'+ (i?say('最高达标率','Highest rate'):say('最低达标率','Lowest rate'))+'</small><strong>'+esc(t.tag)+'</strong><em>'+pct(t.rate)+'</em></span></button>';
+    return '<button class="landmark" data-tag="'+t.id+'">'+image(t.id)+'<span><small>'+ (i?say('最高达标率','Highest rate'):say('最低达标率','Lowest rate'))+'</small><strong>'+esc(label(t))+'</strong><em>'+pct(t.rate)+'</em></span></button>';
   }
   function overview(){
     peekBlock(null);shelfOn(false);epoch++;selected=null;intersect=null;game=null;offGame=null;district=false;activeBlock=null;root.dataset.view='overview';view?.select(null);blockControl();roadChoice([]);
-    panel.innerHTML='<div class="atlas-over-head"><strong>285</strong><span>'+say('个游戏标签','game tags')+'</span></div>'+
-      '<p class="atlas-desc">'+say('向右，游戏更容易达到 500 条评论。向上，近三年发行的游戏占比更高。','Farther right, more games reach 500 reviews. Higher up, more games came out in the final three years.')+'</p>'+
+    const farm=atlas.tags.find(t=>t.tag==='Farming Sim');
+    panel.innerHTML=`<section class="atlas-walk">
+      <strong>${say('一座建筑，一个游戏标签','One building, one Steam tag')}</strong>
+      <ol>
+        <li>${say('点建筑进展馆，或点街坊放大，浏览相邻的展馆。','Click a building to enter, or a block to zoom in on nearby buildings.')}</li>
+        <li>${say('点馆内游戏封面查看详情。','Open a game cover to see its details.')}</li>
+        <li>${say('点建筑或游戏上的 ♡，收藏整个类别或单款游戏。','Tap ♡ on a building to save its tag, or on a cover to save that game.')}</li>
+        <li>${say('带着收藏去「做游戏」或「找游戏」。','Use your likes in Plan or Find.')}</li>
+      </ol>
+      ${farm ? `<div class="atlas-examples">${image(farm.id)}
+        <button type="button" class="atlas-start" data-tag="${farm.id}">${say('逛','Visit ')}${esc(label(farm))} →</button>
+        <button type="button" data-do="block" data-block="${farm.block}">${say('浏览街坊 ','Browse block ')}${farm.block.slice(1)} ↗</button></div>` : ''}
+    </section>`+
+      '<h3>'+say('285 座展馆的位置','How to read the 285 buildings')+'</h3>'+
+      '<p class="atlas-desc">'+say('拖动时间轴或点选年份。建筑越大，当年带这个标签的新作越多。越向右，达到 500 条评价的游戏占比越高。越向上，近期新作占比越高。','Drag the timeline or pick a year. Larger buildings mean more releases that year. Farther right, more games reach 500 reviews. Higher up, more are recent releases.')+'</p>'+
       '<h3>'+say('达标率两端','At the extremes')+'</h3><div class="atlas-landmarks">'+extrema.map(landmark).join('')+'</div>'+
       '<button class="atlas-dense" data-do="dense"><span>'+say('浏览最密数据区','Densest data region')+'</span><small>'+dense.length+say(' 个标签 · 12.5–15%',' tags · 12.5–15%')+'</small><b aria-hidden="true">↗</b></button>'+
       '<h3>'+say('主要类别','Largest categories')+'</h3><div class="atlas-majors">'+major.map(t=>'<button data-tag="'+t.id+'" title="'+esc(t.tag)+'">'+esc(lang==='zh'?(majorZh[t.tag]||t.tag):t.tag)+'</button>').join('')+'</div>'+
       '<p class="atlas-key">'+say('玩法类别按游戏数取前六。圈内数字为邻近标签数。','Top six gameplay categories by game count. Circles count nearby tags.')+'</p>';
-    setHash();studio?.selection();
+    panel.scrollTop=0;setHash();studio?.selection();hoverStatus(null);
   }
   function showDense(items=dense,blockId=null){
     peekBlock(null);shelfOn(false);selected=null;intersect=null;game=null;offGame=null;district=items;activeBlock=blockId;epoch++;view.select(null);view.setBlock(blockId);root.dataset.view='dense';
     blockControl();roadChoice([]);
     const block=blockById.get(blockId);
     panel.innerHTML=action('home',say('← 全城','← All tags'),'class="atlas-back"')+'<h2>'+(block?say('街坊 ','Block ')+block.id.slice(1):items===dense?say('最密数据区','Densest data region'):say('相邻标签','Nearby tags'))+'</h2>'+
-      '<p class="atlas-desc">'+(block?block.count+say(' 座展馆 · ',' pavilions · ')+block.roadTypes.map(roadName).join(' / ')+say('。点馆前铺面小路或类别牌可进馆。',' · Select a paved path or a pavilion label to visit.'):items===dense?say('达标率 12.5–15%，近期发行占比 60–65%。','12.5–15% adjusted rate and 60–65% recent releases.'):items.length+say(' 个相邻的数据落点',' neighbouring survey sites'))+'</p>'+
+      '<p class="atlas-desc">'+(block?block.count+say(' 座展馆 · ',' pavilions · ')+block.roadTypes.map(roadName).join(' / ')+say('。点下方标签或地图上的建筑进馆，再选游戏封面。',' · Choose a tag below or click a building, then open a game cover.'):items===dense?say('达标率 12.5–15%，近期发行占比 60–65%。','12.5–15% adjusted rate and 60–65% recent releases.'):items.length+say(' 个相邻的数据落点',' neighbouring survey sites'))+'</p>'+
       '<div class="atlas-list">'+(block?[...items].sort(streetOrder):items).map((t,i)=>'<button data-tag="'+t.id+'">'+(block?'<b class="atlas-street-number">'+String(i+1)+'</b>'+namePair(t):'<span>'+esc(title(t))+'</span><small>'+esc(lang==='zh'?t.tag:pct(t.rate))+'</small>')+'</button>').join('')+'</div>';
+    panel.scrollTop=0;
     if(block)view.fitBlock(blockId);else view.district(items.map(t=>t.id));
-    setHash();studio?.selection();
+    setHash();studio?.selection();hoverStatus(null);
   }
   function showTag(id,locate=true,withId=null){
     peekBlock(null);
     const t=byId.get(id);if(!t)return;
     selected=id;intersect=byId.has(withId)&&withId!==id?withId:null;game=null;offGame=null;page=0;district=false;activeBlock=null;root.dataset.view='tag';
-    blockControl();roadChoice([]);results.replaceChildren();q.value='';view.select(id);shelfOn(true);if(locate)view.frameSelection();setHash();tagPanel();
+    blockControl();roadChoice([]);results.replaceChildren();q.value='';view.select(id);shelfOn(true);if(locate)view.frameSelection();setHash();tagPanel();panel.scrollTop=0;
   }
   function tagPanel(){
     const t=byId.get(selected);if(!t)return;
     view.setTrace(intersect);
-    // Stroll keeps one kind of figure: where the pavilion stands (its two map coordinates). Everything else is in Plan / Find.
-    const labels=[say('→ 横坐标 · 达标率','→ Across · adjusted rate'),say('↑ 纵坐标 · 近期发行','↑ Up · recent share')];
+    const labels=[say('→ 500 评价达标率','→ Reach 500 reviews'),say('↑ 新游戏占比','↑ New releases')];
     panel.innerHTML=action('home',say('← 全城','← All tags'),'class="atlas-back"')+'<div class="atlas-detail-cols"><div class="atlas-detail-main">'+
       '<header class="atlas-detail-head atlas-tag-card'+(coach()?' coach':'')+'" draggable="true" data-drag-like="tags:'+esc(t.tag)+'"'+(canDrag.matches?' title="'+esc(say('按住拖到左侧「我喜欢的」','Drag to Liked on the left'))+'"':'')+'>'+(canDrag.matches?'<span class="atlas-grip" aria-hidden="true"></span>':'')+image(t.id)+'<div>'+(lang==='zh'?'<small>'+esc((t.tagZh||t.tag)+' · '+t.tag)+'</small>':'')+'<h2>'+esc(title(t))+'</h2></div>'+
         (studio?studio.likeMini('tags',t.tag,label(t)):'')+'</header>'+
-      '<p class="atlas-drag-hint'+(coach()?' coach':'')+'">'+(canDrag.matches?'<span class="atlas-drag-arrow" aria-hidden="true">←</span>'+say('按住卡片，拖到左侧「♥ 我喜欢的」','Hold the card and drag it to ♥ Liked')+'<small>'+say('或点 ♡','or tap ♡')+'</small>':say('点 ♡ 加入「我喜欢的」','Tap ♡ to add it to Liked'))+'</p>'+
+      '<p class="atlas-drag-hint'+(coach()?' coach':'')+'">'+(canDrag.matches?'<span class="atlas-drag-arrow" aria-hidden="true">←</span>'+say('拖动收藏类别','Drag to save tag')+'<small>'+say('或点 ♡','or tap ♡')+'</small>':say('点 ♡ 加入「我喜欢的」','Tap ♡ to add it to Liked'))+'</p>'+
       '<dl class="atlas-coords" title="'+esc(say('展馆在地图上的位置','Where the pavilion stands on the map'))+'">'+[pct(t.rate),pct(t.recent)].map((v,i)=>'<div><dt>'+labels[i]+'</dt><dd>'+v+'</dd></div>').join('')+'</dl>'+
-      action('block',say('浏览街坊 ','Explore block ')+t.block.slice(1)+' · '+blockById.get(t.block).count+say(' 座展馆 ↗',' pavilions ↗'),'class="atlas-block-link"')+
+      action('covers',say('浏览馆内游戏 ↓','See games below ↓'),'class="atlas-to-games"')+
+      '<button type="button" class="atlas-find-like" data-plan-tag="'+esc(t.tag)+'">'+say('用此标签做游戏 →','Plan with this tag →')+'</button>'+
+      action('block',say('街坊 ','Block ')+t.block.slice(1)+' · '+blockById.get(t.block).count+say(' 座展馆 ↗',' pavilions ↗'),'class="atlas-block-link"')+
       (atlas.sprites[t.id]?'':'<p class="atlas-desc">'+say('建筑待绘，菱形标在真实坐标附近。','Pavilion art pending. The diamond marks its site.')+'</p>')+
       '</div><div class="atlas-detail-rel"><h3 class="atlas-relation-title">'+say('关联标签','Related tags')+action('network',say('查看沿街路线 ↗','Fit street routes ↗'))+'</h3><p class="atlas-key">'+say('白线沿街连接展馆。关联按共同游戏占两类并集的比例排序。','White routes follow streets. Tags are ranked by shared games / games in either tag.')+'</p>'+
-      '<div class="atlas-relations">'+t.links.map(([id],index)=>'<div><button class="'+(intersect===id?'picked':'')+'" data-related="'+id+'"><span><b class="atlas-route-number">'+String(index+1)+'</b>'+esc(byId.get(id).tag)+'</span></button>'+action('visit','↗','data-to="'+id+'" aria-label="'+esc(say('定位 ','Locate ')+byId.get(id).tag)+'"')+'</div>').join('')+'</div>'+
+      '<div class="atlas-relations">'+t.links.map(([id],index)=>'<div><button class="'+(intersect===id?'picked':'')+'" data-related="'+id+'"><span><b class="atlas-route-number">'+String(index+1)+'</b>'+esc(label(byId.get(id)))+'</span></button>'+action('visit','↗','data-to="'+id+'" aria-label="'+esc(say('定位 ','Locate ')+byId.get(id).tag)+'"')+'</div>').join('')+'</div>'+
       '</div></div>';
-    placeShelf();library();studio?.selection();
+    placeShelf();library();studio?.selection();hoverStatus(null);
   }
   // one game's values for the tile metrics: reviews and rating from the atlas's own rows, the rest from the per-game table
   function tileGame(i){
@@ -300,7 +328,7 @@ export function createTagAtlas({onExit}){
     if(on)placeShelf();
   }
   function shelfHead(tile,rel){
-    return '<header class="atlas-shelf-head"><h3>'+say('馆内游戏','Games here')+'<small>'+(canDrag.matches?say('全部年份 · 点封面看详情，拖到左侧收藏','every year · pick a cover, or drag it to Liked'):say('全部年份 · 点封面看详情','every year · pick a cover'))+'</small></h3>'+
+    return '<header class="atlas-shelf-head"><h3>'+say('馆内游戏 · 全部年份','Games · All years')+'<small>'+say('点封面看详情 · ♡ 收藏','Open a cover · ♡ to save')+'</small></h3>'+
       (rel?'<button class="atlas-inter" data-do="unrel" title="'+esc(say('只看两座展馆共有的游戏，点击取消','Only games both pavilions hold; select to clear'))+'">∩ '+esc(title(byId.get(rel)))+' ×</button>':'')+
       '<div class="atlas-tiles" role="group" aria-label="'+say('方块大小','Tile size')+'" title="'+esc(say('面积越大，'+tile[1]()+'越高（已压缩，小游戏也看得见）','Bigger tiles mean higher '+tile[1]().toLowerCase()+' (compressed, so small games stay visible)'))+'"><span>'+say('方块大小','Tile size')+'</span>'+
         TILES.map(([k,label])=>'<button type="button" data-tile="'+k+'" class="'+(k===metric?'on':'')+'" aria-pressed="'+(k===metric)+'">'+label()+'</button>').join('')+'</div></header>';
@@ -352,8 +380,8 @@ export function createTagAtlas({onExit}){
     if(!rows?.[i])return;epoch++;game=i;offGame=null;root.dataset.view='game';
     shelf.querySelectorAll('.atlas-tile').forEach(t=>t.classList.toggle('sel',+t.dataset.i===i));shelf.querySelector('.atlas-covers')?.classList.add('has');
     const r=rows[i];panel.innerHTML=action('back-tag',say('← 返回类别','← Back to tag'),'class="atlas-back"')+'<div class="atlas-game-cols"><img class="atlas-game-hero" src="'+cover(r)+'" alt="" draggable="true" data-drag-like="games:'+r[0]+'"><div><h2>'+esc(r[1])+'</h2><p class="atlas-game-year">'+r[2]+say(' 年发行',' release')+(selected?' · '+esc(lang==='zh'?byId.get(selected).name:byId.get(selected).tag):'')+'</p>'+
-      (studio?studio.likeButton('games',r[0]):'')+'<p><a class="atlas-store" target="_blank" rel="noopener" href="https://store.steampowered.com/app/'+r[0]+'/">'+say('在 Steam 查看 ↗','View on Steam ↗')+'</a></p></div></div>';
-    placeShelf();studio?.selection();
+      (studio?studio.likeButton('games',r[0]):'')+' <button type="button" class="atlas-find-like" data-find-like="'+r[0]+'">'+say('找类似的游戏 →','Find similar games →')+'</button><p><a class="atlas-store" target="_blank" rel="noopener" href="https://store.steampowered.com/app/'+r[0]+'/">'+say('在 Steam 查看 ↗','View on Steam ↗')+'</a></p></div></div>';
+    placeShelf();panel.scrollTop=0;studio?.selection();hoverStatus(null);
   }
   // a game the map leaves out: why, the pavilions its tags lead to, and the ways on (like it, find games like it)
   function offPanel(k){
@@ -369,7 +397,7 @@ export function createTagAtlas({onExit}){
         '<div class="atlas-list">'+places.map(id=>'<button data-tag="'+id+'">'+namePair(byId.get(id))+'</button>').join('')+'</div>':'')+
       '<div class="atlas-off-actions">'+(studio?studio.likeButton('games',appid):'')+'<button type="button" class="atlas-find-like" data-find-like="'+appid+'">'+say('找类似的游戏 →','Find games like it →')+'</button></div>'+
       '<p><a class="atlas-store" target="_blank" rel="noopener" href="https://store.steampowered.com/app/'+appid+'/">'+say('在 Steam 查看 ↗','View on Steam ↗')+'</a></p>';
-    studio?.selection();
+    studio?.selection();hoverStatus(null);
   }
   async function openOffmap(appid){try{await getOffmap();}catch(e){return;}const k=offRows.findIndex(r=>r[0]===appid);if(k>=0&&active){closeSearch();offPanel(k);}}
   async function suggest(){
@@ -408,7 +436,8 @@ export function createTagAtlas({onExit}){
     if(b.dataset.related){intersect=intersect===b.dataset.related?null:b.dataset.related;page=0;setHash();tagPanel();return;}
     if(b.dataset.found){const i=+b.dataset.found;closeSearch();showTag(rows[i][5]);gamePanel(i);return;}
     if(b.dataset.offmap){closeSearch();offPanel(+b.dataset.offmap);return;}
-    if(b.dataset.findLike){studio?.open({view:'player',seedAppids:[b.dataset.findLike]});return;}
+    if(b.dataset.planTag){studio?.open({view:'lane',combo:[b.dataset.planTag]});return;}
+    if(b.dataset.findLike){studio?.open({view:'player',seedAppids:[b.dataset.findLike],ptags:[]});return;}
     if(b.hasAttribute('data-game')){gamePanel(+b.dataset.game);return;}
     if(b.dataset.like){studio?.toggleLike(b.dataset.like);return;}
     if(b.dataset.tile){metric=b.dataset.tile;library();return;}
@@ -420,7 +449,8 @@ export function createTagAtlas({onExit}){
       case 'language': document.querySelector('#lang [data-lang="'+(lang==='zh'?'en':'zh')+'"]').click();break;
       case 'home': if(view){overview();view.reset();}break;
       case 'dense':showDense();break;
-      case 'block':{const blk=byId.get(selected).block;showDense(atlas.tags.filter(t=>t.block===blk),blk);break;}
+      case 'covers':shelf.scrollIntoView({block:'start'});shelf.querySelector('[data-game]')?.focus({preventScroll:true});break;
+      case 'block':{const blk=b.dataset.block||byId.get(selected).block;showDense(atlas.tags.filter(t=>t.block===blk),blk);break;}
       case 'plus':view?.magnify(1.5);break;
       case 'minus':view?.magnify(1/1.5);break;
       case 'back-tag': game=null;root.dataset.view='tag';tagPanel();break;
@@ -433,15 +463,17 @@ export function createTagAtlas({onExit}){
   });
   document.addEventListener('keydown',e=>{if(active&&e.key==='Escape' && e.target!==q && !studio?.isOpen() && !e.target.closest?.('#likeSide,#cityTop')){if(!el('.atlas-route-choices').hidden){roadChoice([]);canvas.focus();}else if(activeBlock){clearBlock();}else if(game!==null){game=null;root.dataset.view='tag';tagPanel();}else if(selected){clearBlock();}else if(view){overview();view.reset();}}});
   async function enter(){
-    const params=new URLSearchParams(location.hash.split('?')[1]||''),studioHash=location.hash.startsWith('#map/studio/')?location.hash:null;
+    const params=new URLSearchParams(location.hash.split('?')[1]||'');
     active=true;root.hidden=false;document.body.classList.add('tag-mode');chrome();note(say('展开地图…','Unfolding the map…'));
     try{
-      catalogRequest ||= Promise.all([read('atlas.json'),read('navigation.json')]);[atlas,nav]=await catalogRequest;if(!active)return;
+      catalogRequest ||= Promise.all([read('atlas.json'),read('navigation.json'),read('annual.json')]);
+      const [data,navigation,annual]=await catalogRequest;if(!active)return;
+      atlas=data;nav=navigation;
       loadStats();   // small (16 KB): the hover card's figures, ready before the first hover
       if(!view){
         byId=new Map(atlas.tags.map(t=>[t.id,t]));blockById=new Map(atlas.terrain.blocks.map(b=>[b.id,b]));major=atlas.majorTags.map(id=>byId.get(id));const ordered=[...atlas.tags].sort((a,b)=>a.rate-b.rate);extrema=[ordered[0],ordered.at(-1)];
         dense=atlas.tags.filter(t=>t.rate>=12.5&&t.rate<15&&t.recent>=60&&t.recent<65);
-        studio=createStudio({tags:atlas.tags,
+        studio=createStudio({tags:atlas.tags,onMode,
           openTag:name=>{const t=atlas.tags.find(x=>x.tag===name);if(t)showTag(t.id);},
           openGame:async(appid,name)=>{const t=atlas.tags.find(x=>x.tag===name);if(!t)return;showTag(t.id);try{await getGames();}catch(e){return;}const i=rows.findIndex(r=>r[0]===appid);if(i>=0&&selected===t.id&&active)gamePanel(i);},
           current:()=>({tag:selected?byId.get(selected).tag:null,game:game!==null&&rows?rows[game][0]:offGame!==null&&offRows?offRows[offGame][0]:null}),
@@ -452,9 +484,14 @@ export function createTagAtlas({onExit}){
             rowByApp||=new Map(rows.map((r,i)=>[r[0],i]));const i=rowByApp.get(appid);if(i==null)return null;
             const r=rows[i];return {n:r[1],y:r[2],src:cover(r),tag:byId.get(r[5])?.tag||null};
           },
-          restoreHash:()=>setHash(),onStudio:open=>{if(!view)return;if(open)view.stop();else if(active){view.start();canvas.focus({preventScroll:true});}}});
-        view=createMapView(canvas,atlas,nav,{onMotion:motionLabel,onClearBlock:clearBlock,onDeselect:clearBlock,onChoices:roadChoice,isZh:()=>lang==='zh',onTag:showTag,onHover:hoverStatus,onPoint:hoverCard,onBlockHover:peekBlock,onBlock:id=>showDense(atlas.tags.filter(t=>t.block===id),id),onCluster:ids=>showDense(ids.map(id=>byId.get(id))),onLink:trace,onZoom:z=>{el('.atlas-zoom-level').textContent=z.toFixed(1)+'×';}});
+          restoreHash:()=>setHash(),onStudio:open=>{if(!view)return;timeline?.setActive(!open&&active);if(open)view.stop();else if(active){view.start();canvas.focus({preventScroll:true});}}});
+        view=createMapView(canvas,atlas,nav,annual,{onMotion:motionLabel,onClearBlock:clearBlock,onDeselect:clearBlock,onChoices:roadChoice,isZh:()=>lang==='zh',onTag:showTag,onHover:hoverStatus,onPoint:hoverCard,onBlockHover:peekBlock,onBlock:id=>showDense(atlas.tags.filter(t=>t.block===id),id),onCluster:ids=>showDense(ids.map(id=>byId.get(id))),onLink:trace,onZoom:z=>{el('.atlas-zoom-level').textContent=z.toFixed(1)+'×';}});
+        timeline=createTimeline(el('.atlas-years'),annual,view,say,label,()=>{
+          if(cardTag)card.querySelector('dd').textContent=timeline.reading(cardTag);
+        });
       }
+      const studioHash=location.hash.startsWith('#map/studio/')?location.hash:null;
+      timeline.setActive(!studioHash);
       if(!studioHash&&studio.isOpen())studio.close(true);
       if(!studio.isOpen())view.start();view.opening();studio.sync();   // Stroll opens close in (2.9×); Fit and Escape still show the whole city
       if(studioHash){studio.route(studioHash);overview();}
@@ -467,10 +504,14 @@ export function createTagAtlas({onExit}){
       }
     }catch(e){catalogRequest=null;note(say('地图数据暂时无法读取。','The atlas data could not be loaded.'));panel.insertAdjacentHTML('beforeend',action('retry',say('重试','Retry')));console.error(e);}
   }
-  function stop(){peekBlock(null);active=false;studio?.hide();epoch++;view?.stop();root.hidden=true;closeSearch();document.body.classList.remove('tag-mode');}
+  function stop(){peekBlock(null);active=false;timeline?.setActive(false);studio?.hide();epoch++;view?.stop();root.hidden=true;closeSearch();document.body.classList.remove('tag-mode');}
   function relang(){if(!active)return;chrome();studio?.relang();if(!view){note(status);return;}if(offGame!==null)offPanel(offGame);else if(game!==null){gamePanel(game);library();}else if(selected)tagPanel();else if(district)showDense(district,activeBlock);else overview();view.request();if(q.value)suggest();}
-  // Stroll · Plan · Find, from the page's switch (city.js): ignored until the atlas has loaded
-  function mode(m){if(active&&studio)studio.setMode(m);}
+  function mode(m){
+    if(!active)return;
+    if(studio){studio.setMode(m);return;}
+    // The user may change destinations while the first map data is in flight.
+    history.replaceState(null,'',m==='map'?'#map':m==='player'?'#map/studio/player':'#map/studio/lane');
+  }
   return {enter,stop,relang,mode};
 }
 

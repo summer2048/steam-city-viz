@@ -1,6 +1,6 @@
 import {drawBalloon,makeCloud} from './draw.js';
-import {mapGround} from './tag-routes.js';
-import {createSea} from './tag-sea.js?v=studio-31';
+import {mapGround} from './tag-projection.js';
+import {createSea} from './tag-sea.js?v=lantern-40';
 
 const tau=2*Math.PI;
 const clamp=(n,lo,hi)=>Math.min(hi,Math.max(lo,n));
@@ -58,20 +58,172 @@ export function paintAnimal(g,animal,screen,s){
 
 // The artist's fixed shadow projection is inverted, then reprojected to the current light.
 // Every deformation is relative to the sprite's ground anchor.
-function sunAngle(time){return time*tau/165-.5;}
-export function solarMatrix(time){
-  const angle=sunAngle(time),dx=-.55+.45*Math.sin(angle),dy=-.24+.065*Math.cos(angle);
+// The years cross a single day. A slow drift keeps the light alive on a held year.
+function sunAngle(time,day){
+  // Already above the eastern horizon in 2018, overhead in 2021, low
+  // in the west by 2023. Ease the remaining drift as night falls.
+  const offset=day-.5;
+  return offset*(offset<0?2.67:3.32)+.045*Math.sin(time*tau/95);
+}
+export function solarMatrix(time,day=0){
+  const angle=sunAngle(time,day),dx=.86*Math.sin(angle),dy=-.34+.25*Math.cos(angle);
   const det=.86*(-.24)-(-.55)*.025;
   return [(-.2064-.025*dx)/det,(-.006-.025*dy)/det,(.473+.86*dx)/det,(.01375+.86*dy)/det];
 }
 
-export function cityLife(sky,nav,objects,request,landscape=null,bounds=null){
+// Decode shared sheets once. Drawing thousands of crops from their compressed
+// images each frame can thrash the browser's image decode cache at city scale.
+export function rasterSheet(image,scale=1){
+  const layer=document.createElement('canvas');
+  layer.width=image.naturalWidth*scale;layer.height=image.naturalHeight*scale;
+  const ctx=layer.getContext('2d',{willReadFrequently:true});
+  if(scale<1)ctx.imageSmoothingQuality='high';
+  ctx.drawImage(image,0,0,layer.width,layer.height);
+  return layer;
+}
+
+// Reuse a fixed-scale layer while panning. Pad compact views enough to
+// cover a typical drag. Keep the origin in world coordinates at all zooms.
+export function panLayer(){
+  const layer=document.createElement('canvas'),c=layer.getContext('2d',{willReadFrequently:true});
+  let key='',ox=0,oy=0;
+  return (ctx,map,s,w,h,compact,styleKey,paint)=>{
+    const ratio=ctx.getTransform().a,pad=compact?112:0;
+    const next=[w,h,s,ratio,pad,styleKey].join('/'),[x,y]=map([0,0]);
+    if(key!==next||Math.abs(x-ox)>pad||Math.abs(y-oy)>pad){
+      key=next;ox=x;oy=y;
+      const width=Math.ceil((w+2*pad)*ratio),height=Math.ceil((h+2*pad)*ratio);
+      if(layer.width!==width||layer.height!==height){layer.width=width;layer.height=height;}
+      c.setTransform(ratio,0,0,ratio,pad*ratio,pad*ratio);
+      c.clearRect(-pad,-pad,width/ratio,height/ratio);
+      paint(c,pad);
+    }
+    ctx.drawImage(layer,x-ox-pad,y-oy-pad,layer.width/ratio,layer.height/ratio);
+  };
+}
+
+export function cityLife(sky,nav,objects,request,landscape=null,bounds=null,lamps=[],groundPending=()=>false){
   const walkers=makeWalkers(nav.animals);
-  const skyContext=sky.getContext('2d'),clouds=[makeCloud(1),makeCloud(2),makeCloud(3)];
-  const shadows=document.createElement('canvas'),cg=shadows.getContext('2d');
-  const sheet=new Image();sheet.onload=request;sheet.src='data/tag-atlas/mesh-shadows.webp';
+  const pavilions=objects.filter(o=>o.tag);
+  let day=0,night=0,lightX=0,lightY=0;
+  // Continuous colour stops: ground tint, direct light, intensity, lamp
+  // strength. A broad neutral midday separates sunrise from golden hour.
+  const palette=[
+    [0,    [244,212,240], [255,203,113], .43, .08],
+    [.18,  [253,235,231], [255,222,147], .31, 0],
+    [.38,  [246,247,255], [255,250,219], .23, 0],
+    [.50,  [250,253,255], [255,255,243], .26, 0],
+    [.61,  [255,248,235], [255,245,185], .22, 0],
+    [.76,  [255,211,161], [255,174, 63], .34, .04],
+    [.835, [244,166,180], [255,144, 63], .41, .24],
+    [.92,  [176,143,210], [238,147,180], .28, .66],
+    [1,    [135,127,213], [173,175,255], .26, 1]
+  ];
+  let tint,beam,streetGlow;
+  function setDay(value){
+    day=value;
+    const i=Math.max(1,palette.findIndex(stop=>stop[0]>=day));
+    const [start,base,sun,alpha,lamps]=palette[i-1],[end,target,light,strength,dark]=palette[i];
+    const t=(day-start)/(end-start),f=t*t*(3-2*t);
+    const mix=(a,b)=>a+(b-a)*f;
+    const rgb=(a,b)=>a.map((v,j)=>Math.round(mix(v,b[j]))).join(',');
+    tint='rgb('+rgb(base,target)+')';
+    beam='rgba('+rgb(sun,light)+','+mix(alpha,strength)+')';
+    night=mix(lamps,dark);
+    // Keep the lights off through golden hour, then switch them on at dusk.
+    const fade=clamp((night-.40)/.42,0,1);
+    streetGlow=fade*fade*(3-2*fade);
+  }
+  setDay(0);
+  const lamp=document.createElement('canvas');lamp.width=lamp.height=128;
+  const lc=lamp.getContext('2d',{willReadFrequently:true}),glow=lc.createRadialGradient(64,64,0,64,64,64);
+  glow.addColorStop(0,'rgba(255,199,97,.9)');glow.addColorStop(.32,'rgba(255,164,79,.47)');glow.addColorStop(1,'rgba(255,115,64,0)');
+  lc.fillStyle=glow;lc.fillRect(0,0,128,128);
+  // Each pool sits on the pavement. The post and its bulbs are drawn
+  // later in the same depth order as the other illustrated scenery.
+  const litStreets=panLayer();
+  function streetLights(ctx,map,s,w,h,compact){
+    if(!streetGlow)return;
+    ctx.globalAlpha=.69*streetGlow;
+    function paint(c,pad){
+      const r=Math.max(3,128*s);
+      for(const fixture of lamps){
+        const [x,y]=map(fixture.pos);
+        if(x< -r-pad||x>w+r+pad||y< -r-pad||y>h+r+pad)continue;
+        c.drawImage(lamp,x-r,y-.48*r,2*r,.96*r);
+      }
+    }
+    if(s<=.105)litStreets(ctx,map,s,w,h,compact,'',paint);
+    else paint(ctx,0);
+  }
+  // Bulb centres in the illustrated street, garden and wall lamp sprites.
+  const bulbs={
+    D009:[29,37],D010:[18,39],D011:[34,23],D012:[41,12],D013:[37,10],
+    D176:[52,39],D177:[42,36],D178:[43,32],D179:[47,25],D180:[15,26],
+    D181:[11,46,71,47],D182:[10,39,71,39],D183:[14,31,80,31],
+    D184:[15,27,84,27],D185:[11,30,73,30],
+    D246:[24,32],D247:[15,32],D248:[18,26],D249:[16,23],D250:[20,24],
+    D301:[50,55],D302:[52,55],D303:[63,52],D304:[39,52],D305:[65,49]
+  };
+  function lightFixture(ctx,obj,[x,y,w,h],sprite){
+    const heads=bulbs[obj.id];
+    if(!heads||!streetGlow)return;
+    const k=w/sprite.size[0],radius=Math.max(4,55*k);
+    ctx.globalAlpha*=streetGlow*(obj.streetLamp?1:clamp((h-9)/6,0,1));
+    for(let i=0;i<heads.length;i+=2){
+      const cx=x+k*heads[i],cy=y+k*heads[i+1];
+      ctx.drawImage(lamp,cx-radius,cy-radius,radius*2,radius*2);
+      ctx.fillStyle='#fff7c3';ctx.beginPath();ctx.arc(cx,cy,Math.max(.75,5*k),0,tau);ctx.fill();
+    }
+  }
+  function lightGround(ctx,map,s,w,h,style){
+    ctx.save();
+    ctx.globalCompositeOperation='multiply';
+    // Preserve street contrast at city scale, where a road may be only one pixel.
+    const far=clamp((.095-s)/.07,0,1);
+    ctx.globalAlpha=1-.22*far*night;
+    ctx.fillStyle=tint;ctx.fillRect(0,0,w,h);ctx.globalAlpha=1;
+    ctx.globalCompositeOperation='source-over';
+    const x=w*lightX,y=h*lightY,r=Math.max(w,h);
+    const light=ctx.createRadialGradient(x,y,0,x,y,r);
+    light.addColorStop(0,beam);
+    light.addColorStop(.55,'rgba(113,117,202,'+(.018+night*.064)+')');
+    light.addColorStop(1,'rgba(45,40,111,'+(.04+.17*night)+')');
+    ctx.fillStyle=light;ctx.fillRect(0,0,w,h);
+    if(night>.01){
+      streetLights(ctx,map,s,w,h,style.compact);
+      ctx.globalCompositeOperation='lighter';
+      for(const obj of pavilions){
+        const [x,y]=map(obj.pos),radius=Math.max(7,s*obj.span*.98);
+        if(x< -radius||x>w+radius||y< -radius||y>h+radius)continue;
+        ctx.globalAlpha=.49*night*style.opacity(obj);
+        ctx.drawImage(lamp,x-radius,y-radius*.58,radius*2,radius*1.03);
+      }
+    }
+    ctx.restore();
+  }
+  function lightAir(ctx,w,h){
+    ctx.save();
+    const shade=ctx.createRadialGradient(.5*w,.47*h,0,.5*w,.47*h,Math.hypot(w,h)*.53);
+    shade.addColorStop(0,'rgba(44,39,110,'+(.01+.018*night)+')');
+    shade.addColorStop(.65,'rgba(46,34,99,'+(.02+.036*night)+')');
+    shade.addColorStop(1,'rgba(22,20,65,'+(.10+.07*night)+')');
+    ctx.fillStyle=shade;ctx.fillRect(0,0,w,h);ctx.restore();
+  }
+  const skyContext=sky.getContext('2d',{willReadFrequently:true}),clouds=[makeCloud(1),makeCloud(2),makeCloud(3)];
+  const shadows=document.createElement('canvas'),cg=shadows.getContext('2d',{willReadFrequently:true});
+  let sheet=null;
+  const source=new Image();
+  source.onload=()=>{
+    sheet=rasterSheet(source);
+    const ctx=sheet.getContext('2d');
+    ctx.globalCompositeOperation='source-in';ctx.fillStyle='#14102f';
+    ctx.fillRect(0,0,sheet.width,sheet.height);
+    request();
+  };
+  source.src='data/tag-atlas/mesh-shadows.webp';
   const media=matchMedia('(prefers-reduced-motion: reduce)');
-  let enabled=!media.matches,active=false,time=0,last=0,timer=0,prevLight=-1,view=null,shadowKey='',sunKey='';
+  let enabled=!media.matches,active=false,time=0,last=null,nextSky=0,skyFrame=0,skyDue=false,prevLight=-1,view=null,shadowKey='',sunKey='';
   // Boats, sea animals, swells and the islet colonies sit under the clouds; birds in flight between clouds and balloon.
   const sea=landscape&&bounds?createSea(landscape,bounds,()=>skyPaint(),objects):null;
   // Cloud shadows: a few soft patches drifting with the clouds over land and sea, under the clouds and the balloon.
@@ -80,7 +232,7 @@ export function cityLife(sky,nav,objects,request,landscape=null,bounds=null){
   // strength reads as shadow on the painting rather than a grey stain.
   const shade=document.createElement('canvas');shade.width=256;shade.height=128;
   {
-    const c=shade.getContext('2d'),image=c.createImageData(256,128),lobes=[[.30,.56,.30],[.50,.46,.36],[.70,.58,.28],[.42,.70,.24],[.62,.36,.22],[.20,.62,.18],[.82,.52,.16]];
+    const c=shade.getContext('2d',{willReadFrequently:true}),image=c.createImageData(256,128),lobes=[[.30,.56,.30],[.50,.46,.36],[.70,.58,.28],[.42,.70,.24],[.62,.36,.22],[.20,.62,.18],[.82,.52,.16]];
     for(let y=0;y<128;y++)for(let x=0;x<256;x++){
       let m=0;
       for(const [u,v,r] of lobes){const q=((x+.5-u*256)/(r*256))**2+((y+.5-v*128)/(r*256*.62))**2;if(q<1)m=Math.max(m,(1-q)**2);}
@@ -100,19 +252,27 @@ export function cityLife(sky,nav,objects,request,landscape=null,bounds=null){
     }
     g.globalAlpha=1;
   }
+  const dial=sky.parentElement.querySelector('.atlas-motion');
+  function updateSun(){
+    const angle=sunAngle(time,day);
+    lightX=.5+.43*Math.sin(angle);lightY=.48-.38*Math.cos(angle);
+    // The little horizon shares the shadow angle. Keep changing CSS
+    // variables local to the dial so the whole map need not be restyled.
+    const x=Math.round(17+12*Math.sin(angle)),y=Math.round(14-9*Math.cos(angle));
+    const moon=day>=.92,key=[x,y,moon].join('/');
+    if(sunKey!==key){
+      sunKey=key;
+      dial.style.setProperty('--sun-x',x+'px');
+      dial.style.setProperty('--sun-y',y+'px');
+      dial.classList.toggle('moon',moon);
+    }
+  }
   function skyPaint(){
     if(!view)return;
     const {w,h,ratio,focus,s,zoom}=view;
     if(sky.width!==Math.round(w*ratio)||sky.height!==Math.round(h*ratio)){sky.width=Math.round(w*ratio);sky.height=Math.round(h*ratio);}
     const g=skyContext;g.setTransform(ratio,0,0,ratio,0,0);g.clearRect(0,0,w,h);
-    const angle=sunAngle(time),sunX=(50+33*Math.sin(angle)).toFixed(2),sunY=(48-24*Math.cos(angle)).toFixed(2);
-    // The sky repaints on every camera frame; restyle the viewport only when the sun has moved.
-    if(sunKey!==sunX+'/'+sunY){
-      sunKey=sunX+'/'+sunY;
-      sky.parentElement.style.setProperty('--sun-x',sunX+'%');
-      sky.parentElement.style.setProperty('--sun-y',sunY+'%');
-      sky.parentElement.style.setProperty('--sun-warm',((1-Math.cos(angle))/2).toFixed(2));   // 0 at noon, 1 with the sun low: the grade warms
-    }
+    updateSun();
     sea?.paint(g,view,time);
     if(area)cloudShadows(g,view);
     // Close views: blossom from the pink trees drifts down-wind, tumbling, a few at a time; they fade in on zooming.
@@ -141,48 +301,110 @@ export function cityLife(sky,nav,objects,request,landscape=null,bounds=null){
     // The air layer stays transparent to mouse and touch picking.
     g.save();g.translate(x,y);g.scale(size,size);drawBalloon(g,0,0,.048*Math.sin(time*.47),time,.05);g.restore();
   }
-  function tick(){
+  // Birds, boats, clouds and the balloon have their own canvas and clock.
+  // Follow the display up to 60 Hz and never replay missed frames in a burst.
+  function tick(now){
     if(!active||document.hidden||!enabled)return;
-    const now=performance.now();time+=last?Math.min(.25,(now-last)/1000):0;last=now;skyPaint();
+    skyFrame=requestAnimationFrame(tick);
+    if(now<nextSky-1)return;
+    nextSky=Math.max(nextSky+1000/60,now+1000/120);
+    if(last!==null)time+=Math.min(.25,(now-last)/1000);
+    last=now;
+    if(!view)return;
+    // A queued map draw will supply the new camera pose. During a pan
+    // painting here too would draw the entire sky twice on every frame.
+    if(view.paintedAt!==now){
+      skyDue=groundPending();
+      if(!skyDue)skyPaint();
+    }
     const phase=Math.floor(time);
-    if(view&&(view.s>.105||phase!==prevLight))request();
-    prevLight=phase;timer=setTimeout(tick,85);
+    if(view.s>.105||phase!==prevLight)request(true);
+    prevLight=phase;
+  }
+  function stopClock(){
+    cancelAnimationFrame(skyFrame);
+    last=null;nextSky=0;skyDue=false;
   }
   function run(){
-    clearTimeout(timer);last=0;
-    if(active&&enabled&&!document.hidden)tick();else{skyPaint();request();}
+    stopClock();
+    if(!active||document.hidden)return;
+    if(enabled)skyFrame=requestAnimationFrame(tick);
+    else{skyPaint();request();}
   }
   document.addEventListener('visibilitychange',run);
   function setMotion(value){enabled=value;run();}
-  function shadowsLayer(g,screen,s,focus,w,h,ratio){
-    if(!sheet.complete||!sheet.naturalWidth)return;
-    const instant=s>.105?Math.floor(time*4)/4:Math.floor(time),key=[w,h,ratio,...focus,s,instant].join('/');
+  const streets=document.createElement('canvas'),sg=streets.getContext('2d',{willReadFrequently:true});
+  let streetKey='',cameraKey='',decks;
+  const buildings=[],decor=[];
+  objects.forEach((obj,i)=>{
+    const stamp=nav.shadows[obj.id];if(!stamp)return;
+    (obj.tag?buildings:decor).push({obj,stamp,slope:obj.slope??nav.slopes[i]});
+  });
+  function shadowsLayer(g,screen,s,focus,w,h,ratio,style){
+    if(!sheet)return;
+    const instant=s>.105?Math.floor(time*4)/4:Math.floor(time);
+    const camera=[w,h,ratio,...focus,s].join('/'),key=[camera,instant,style.key,day].join('/');
     if(shadowKey!==key){
-      shadowKey=key;
-      const width=Math.round(w*ratio),height=Math.round(h*ratio);
-      if(shadows.width!==width||shadows.height!==height){shadows.width=width;shadows.height=height;}
-      cg.setTransform(1,0,0,1,0,0);cg.clearRect(0,0,width,height);
-      const [a,b,c,d]=solarMatrix(instant),sr=s*ratio;
-      objects.forEach((obj,i)=>{
-        const stamp=nav.shadows[obj.id];if(!stamp)return;
-        const [x,y]=screen(obj.pos),scale=sr*obj.scale;
-        if(x< -600*s||x>w+600*s||y< -400*s||y>h+400*s)return;
-        const [left,top,sw,sh,ow,oh,ax,ay]=stamp,k=nav.slopes[i];
-        cg.setTransform(scale*a,scale*(b-k*a),scale*c,scale*(d-k*c),x*ratio,y*ratio);
-        cg.drawImage(sheet,left,top,sw,sh,-ax,-ay,ow,oh);
-      });
-      cg.setTransform(ratio,0,0,ratio,0,0);cg.globalCompositeOperation='destination-out';
-      cg.beginPath();
-      for(const p of nav.decks){
-        const [x,y]=screen(p);if(x< -150*s||x>w+150*s||y< -110*s||y>h+110*s)continue;
-        cg.moveTo(x,y);for(let i=2;i<8;i+=2)cg.lineTo(...screen([p[i],p[i+1]]));cg.closePath();
+      const width=Math.round(w*ratio),height=Math.round(h*ratio),sr=s*ratio;
+      if(camera!==cameraKey){
+        cameraKey=camera;
+        decks=new Path2D();
+        for(const p of nav.decks){
+          const [x,y]=screen(p);if(x< -150*s||x>w+150*s||y< -110*s||y>h+110*s)continue;
+          decks.moveTo(x,y);
+          for(let i=2;i<8;i+=2)decks.lineTo(...screen([p[i],p[i+1]]));
+          decks.closePath();
+        }
       }
-      cg.fill();cg.globalCompositeOperation='source-over';
+      function clear(ctx){
+        const layer=ctx.canvas;
+        if(layer.width!==width||layer.height!==height){layer.width=width;layer.height=height;}
+        ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,width,height);
+      }
+      const [a,b,c,d]=solarMatrix(instant,day);
+      function project(ctx,casters){
+        for(const {obj,stamp,slope} of casters){
+          const detail=obj.tag?1:clamp((stamp[5]*s*obj.scale-1.4)/.7,0,1);
+          if(!detail)continue;
+          const [x,y]=screen(obj.pos);
+          if(x< -600*s||x>w+600*s||y< -400*s||y>h+400*s)continue;
+          const alpha=style.opacity(obj);if(alpha<=0)continue;
+          ctx.globalAlpha=alpha*detail;
+          const scale=sr*obj.scale,inset=obj.shadowInset||0;
+          const [left,top,sw,sh,ow,oh,ax,ay]=stamp;
+          // The baked projection maps the inset to (.55,.24)*inset in the stamp.
+          ctx.setTransform(scale*a,scale*(b-slope*a),scale*c,scale*(d-slope*c),x*ratio,y*ratio-scale*inset);
+          ctx.drawImage(sheet,left,top,sw,sh,-ax-.55*inset,-ay-.24*inset,ow,oh);
+        }
+        ctx.globalAlpha=1;
+      }
+      clear(cg);
+      // At phone overview scale the prop shadows are mostly subpixel.
+      // Retain every pavilion shadow but skip the thousands of small casts.
+      if(!style.compact&&s<=.18){
+        // Reuse small scenery shadows until the sun moves by roughly a pixel.
+        // Building shadows always follow the current scale and lighting.
+        const next=[camera,style.key,Math.round(sunAngle(instant,day)*Math.max(22,300*s))].join('/');
+        if(streetKey!==next){streetKey=next;clear(sg);project(sg,decor);}
+        cg.drawImage(streets,0,0);
+      }else if(!style.compact)project(cg,decor);
+      project(cg,buildings);
+      cg.setTransform(ratio,0,0,ratio,0,0);cg.globalCompositeOperation='destination-out';
+      cg.fill(decks);cg.globalCompositeOperation='source-over';
+      shadowKey=key;
     }
-    g.drawImage(shadows,0,0,w,h);
+    g.globalAlpha=1-.25*night;
+    g.drawImage(shadows,0,0,shadows.width/ratio,shadows.height/ratio);
+    g.globalAlpha=1;
   }
-  return {elapsed:()=>time,enabled:()=>enabled,setMotion,start(){active=true;run();},stop(){active=false;clearTimeout(timer);last=0;},
-    view(w,h,ratio,focus,s,zoom,travelling=false){const fresh=!view||view.w!==w||view.h!==h||view.s!==s||view.focus!==focus;view={w,h,ratio,focus,s,zoom};if(fresh)skyPaint();},
+  return {setDay,night:()=>night,lightGround,lightFixture,lightAir,elapsed:()=>time,enabled:()=>enabled,setMotion,start(){active=true;run();},stop(){active=false;stopClock();},
+    view(w,h,ratio,focus,s,zoom,now){
+      const fresh=!view||view.w!==w||view.h!==h||view.s!==s||view.focus!==focus||view.ratio!==ratio;
+      const repaint=fresh||skyDue;
+      view={w,h,ratio,focus,s,zoom,paintedAt:repaint?now:null};
+      skyDue=false;
+      if(repaint)skyPaint();else updateSun();
+    },
     animals:()=>walkers.map(w=>w(time)).sort((a,b)=>a.depth-b.depth),shadowsLayer,
     onPreference(fn){media.addEventListener('change',event=>{setMotion(!event.matches);fn(enabled);});}};
 }

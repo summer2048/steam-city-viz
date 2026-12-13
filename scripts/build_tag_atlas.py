@@ -17,12 +17,10 @@ from tag_footprints import measure,refit_sites,MAX_BUILDINGS,BUILDING_MARGIN
 from tag_streets import footways, footway_edges
 from tag_ground import bake, road_info
 from tag_environment import read_art, furniture_scale
+from tag_years import WINDOW, write_years
 
 def dump(path, data):
     path.write_text(json.dumps(data, separators=(',', ':'), ensure_ascii=False), encoding='utf8')
-
-
-WINDOW=(2018,2024)   # the releases a pavilion's place, count and related tags are measured on
 
 
 def game_data(folder, tags, out, links=True):
@@ -87,6 +85,7 @@ def game_data(folder, tags, out, links=True):
             shutil.copyfile(source,out/'covers'/source.name);cached.append(appid)
     dump(out/'games.json',dict(rows=games,cached=cached))
     dump(out/'stats.json',dict(fields=STAT_FIELDS,tags=stats))
+    write_years(out,tags,games,by_id)
 
 
 # The figures a pavilion shows on hover (site/js/tag-atlas.js hoverCard), over every release year it holds.

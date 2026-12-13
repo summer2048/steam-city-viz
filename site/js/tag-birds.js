@@ -63,7 +63,14 @@ export function createBirds({landscape,sheet,wet,reach}){
       for(let i=0;i<count;i++){const q=pick()*tau,rr=Math.sqrt(pick())*150;birds.push({dx:Math.cos(q)*rr,dy:.5*Math.sin(q)*rr,phase:pick()*tau,dir:pick()<.5?-1:1,size:.85+.3*pick()});}
       birds.sort((p,q)=>p.dy-q.dy);
       if(rafts.some(r=>Math.hypot(r.x-x,r.y-y)<span*.6))continue;
-      rafts.push({x,y,birds,phase:pick()*40,period:12+6*pick(),aim:pick()*tau});placed++;
+      const phase=pick()*40,period=12+6*pick(),aim=pick()*tau;
+      // Check the actual fishing spot, not just the centre of the raft.
+      let spot=null;
+      for(let j=0;j<8;j++){
+        const a=aim+j*tau/8,px=x+Math.cos(a)*230,py=y+Math.sin(a)*115;
+        if(wet(px,py)&&!onIslet(px,py)&&reach(px,py)>=CLEAR){spot=[px,py];break;}
+      }
+      rafts.push({x,y,birds,phase,period,aim,spot});placed++;
     }
   }
   // Buoys mark the deep channels far from the city; some carry a gull.
@@ -192,20 +199,20 @@ export function createBirds({landscape,sheet,wet,reach}){
     if(b.perch)gull(g,x+Math.sin(tilt)*.66*H-b.dir*.12*H,y+bob-.66*H*Math.cos(tilt),L*.9,{dir:b.dir,phase:b.phase*7},time);
   }
   // A bird in flight, its wings across the heading; the tips rise and fall with each beat.
-  function flyer(g,x,y,r,ang,beat,tone){
-    const fx=Math.cos(ang),fy=Math.sin(ang),px=-fy,py=fx,lift=r*(.08+.42*beat),span=r*(1-.22*Math.abs(beat));
+  function flyer(g,x,y,r,ang,beat,tone,fold=0){
+    const fx=Math.cos(ang),fy=Math.sin(ang),px=-fy,py=fx,lift=r*(.08+.42*beat)*(1-fold),span=r*(1-.22*Math.abs(beat))*(1-.87*fold);
     if(r<7){
       g.strokeStyle=tone.ink;g.lineWidth=Math.max(1.1,r*.2);g.beginPath();
       for(const side of [-1,1]){
-        const wx=x+px*side*r*.45,wy=y+py*side*r*.45-lift*.7-r*.18,tx=x+px*side*span-fx*r*.15,ty=y+py*side*span-lift-fy*r*.15;
+        const wx=x+px*side*span*.45,wy=y+py*side*span*.45-lift*.7-r*.18,tx=x+px*side*span-fx*r*.15,ty=y+py*side*span-lift-fy*r*.15;
         g.moveTo(x,y);g.quadraticCurveTo(wx,wy,tx,ty);
       }
       g.stroke();g.fillStyle=tone.body;g.beginPath();g.ellipse(x,y,r*.28,r*.16,ang,0,tau);g.fill();
       return;
     }
     for(const side of [-1,1]){
-      const ax=px*side,ay=py*side;
-      const wrist=[x+ax*r*.45+fx*r*.08,y+ay*r*.45+fy*r*.08-lift*.6],tip=[x+ax*span-fx*r*.2,y+ay*span-fy*r*.2-lift];
+      const ax=px*side*(1-.87*fold),ay=py*side*(1-.87*fold);
+      const wrist=[x+ax*r*.45+fx*r*.08,y+ay*r*.45+fy*r*.08-lift*.6],tip=[x+px*side*span-fx*r*(.2+.38*fold),y+py*side*span-fy*r*(.2+.38*fold)-lift];
       const trail=[x+ax*r*.4-fx*r*.2,y+ay*r*.4-fy*r*.2-lift*.45];
       g.fillStyle=tone.wing;g.strokeStyle=tone.ink;g.lineWidth=Math.max(.7,r*.045);
       g.beginPath();g.moveTo(x+fx*r*.06,y+fy*r*.06);
@@ -219,9 +226,16 @@ export function createBirds({landscape,sheet,wet,reach}){
     g.beginPath();g.arc(x+fx*r*.3,y+fy*r*.3,r*.085,0,tau);g.fill();
     g.strokeStyle='#e0b13a';g.lineWidth=Math.max(.6,r*.04);g.beginPath();g.moveTo(x+fx*r*.36,y+fy*r*.36);g.lineTo(x+fx*r*.5,y+fy*r*.5);g.stroke();
   }
-  function plunge(raft,time){
-    const t=(time+raft.phase)%raft.period,x=raft.x+Math.cos(raft.aim)*230,y=raft.y+.5*Math.sin(raft.aim)*230;
-    return {t,x,y};
+  // One continuous orbit through the dive and takeoff. Both canvases
+  // use the same water contact point, including at the end of a cycle.
+  function fishing(r,time){
+    const t=(time+r.phase)%r.period,[x,y]=r.spot;
+    const dive=clamp((t-1.85)/1.15,0,1),rise=smooth((t-5.6)/4);
+    const angle=r.aim+tau*t/r.period;
+    const radius=240*(1-smooth(dive)+smooth((t-4)/3.8));
+    const px=x+Math.cos(angle)*radius,py=y+.5*Math.sin(angle)*radius;
+    const z=500*(1-dive*dive+rise);
+    return {t,x,y,px,py,z,angle,dive};
   }
 
   // Everything resting on the land and the water, under the clouds.
@@ -238,7 +252,14 @@ export function createBirds({landscape,sheet,wet,reach}){
       const drift=time/70+r.phase,ox=Math.cos(drift)*90,oy=Math.sin(drift)*30;
       const [rx,ry]=map(r.x+ox,r.y+oy);if(!inside(rx,ry,240*s+40))continue;
       for(const b of r.birds)floater(g,rx+b.dx*s,ry+b.dy*s,L*b.size,b,time);
-      const {t,x,y}=plunge(r,time);
+      if(!r.spot)continue;
+      const {t,x,y,px,py,angle}=fishing(r,time);
+      if(t>3.85&&t<5.9){
+        const [a,b]=map(px,py),show=smooth((t-3.85)/.35)*(1-smooth((t-5.6)/.3));
+        g.save();g.globalAlpha=show;
+        floater(g,a,b,Math.max(4.5,L*1.12),{dir:Math.cos(angle)>0?1:-1,phase:r.phase},time);
+        g.restore();
+      }
       if(t>3&&t<4.6){
         const [sx,sy]=map(x,y),u=(t-3)/1.6,K=Math.max(.05,s);
         g.strokeStyle='rgba(250,253,248,'+(.75*(1-u))+')';g.lineWidth=Math.max(.7,3*K);
@@ -258,11 +279,11 @@ export function createBirds({landscape,sheet,wet,reach}){
     const R=Math.max(4.2,38*s),shadows=s>.05;
     const birds=[];
     // A bird directly above the city's shore fades out, so flocks never cover the island.
-    const add=(x,y,z,ang,beat,tone,size)=>{
-      const fade=smooth((reach(x,y-z)-(CLEAR-2))/2);if(fade<=0)return;
+    const add=(x,y,z,ang,beat,tone,size,fold=0,opacity=1)=>{
+      const fade=opacity*smooth((reach(x,y-z)-(CLEAR-2))/2);if(fade<=0)return;
       const [gx,gy]=map(x,y),sy=gy-z*s,r=R*size;
-      if(gx<-r*3||gx>w+r*3||sy<-r*3||gy>h+r*3)return;
-      birds.push([gy,gx,sy,r,ang,beat,tone,fade]);
+      if(gx<-r*3||gx>w+r*3||gy<-r*3||sy>h+r*3)return;
+      birds.push([gy,gx,sy,r,ang,beat,tone,fade,fold]);
     };
     const wings=(phase,soar)=>Math.sin(time*.37+phase)>(soar?-.55:.15)?.18*Math.sin(time*1.2+phase):Math.sin(time*8.2+phase*3);
     for(const k of kettles){
@@ -275,23 +296,26 @@ export function createBirds({landscape,sheet,wet,reach}){
       for(const b of f.birds)add(x-ux*b.back-uy*b.side,y+(-uy*b.back+ux*b.side)/2,z+8*Math.sin(time*.9+b.phase),ang,wings(b.phase,false),GULL,b.size);
     }
     for(const r of rafts){
-      const {t,x,y}=plunge(r,time);
-      if(t<2.6){const a=t*1.6+r.aim;add(x+Math.cos(a)*150,y+.5*Math.sin(a)*150,560,Math.atan2(.5*Math.cos(a),-Math.sin(a)),wings(r.phase,true),GANNET,1.1);}
-      else if(t<3){
-        const u=(t-2.6)/.4,z=560*(1-u*u),[gx,gy]=map(x,y),sy=gy-z*s,r2=R*1.1;
-        if(reach(x,y)>=CLEAR&&gx>-20&&gx<w+20&&gy>-20&&sy<h+20)birds.push([gy,gx,sy,r2,Math.PI/2,0,GANNET,1,true]);
+      if(!r.spot)continue;
+      const {t,px,py,z,angle,dive}=fishing(r,time);
+      if(t>=3&&t<5.6)continue;
+      const takingOff=t>=5.6&&t<9.6;
+      let heading=Math.atan2(.5*Math.cos(angle),-Math.sin(angle));
+      if(takingOff||t<3&&dive>0){
+        // Follow the projected flight path as the bird pitches down or climbs.
+        const next=fishing(r,time+.015);
+        heading=Math.atan2(next.py-next.z-(py-z),next.px-px);
       }
+      const beat=takingOff?Math.sin((t-5.6)*11):wings(r.phase,true);
+      const fold=t<3?smooth((dive-.08)/.28):0;
+      add(px,py,z,heading,beat,GANNET,1.1,fold,takingOff?smooth((t-5.6)/.3):1);
     }
     birds.sort((a,b)=>a[0]-b[0]);
     g.save();g.lineCap='round';g.lineJoin='round';
     if(shadows)for(const [gy,gx,,r,,,,fade] of birds){g.fillStyle='rgba(28,44,46,'+(.12*fade)+')';g.beginPath();g.ellipse(gx,gy,r*.5,r*.16,0,0,tau);g.fill();}
-    for(const [,gx,sy,r,ang,beat,tone,fade,diving] of birds){
+    for(const [,gx,sy,r,ang,beat,tone,fade,fold] of birds){
       g.globalAlpha=fade;
-      if(diving){
-        // Wings folded back into a dart.
-        g.fillStyle=tone.body;g.beginPath();g.moveTo(gx,sy+r*.55);g.lineTo(gx-r*.16,sy-r*.35);g.lineTo(gx+r*.16,sy-r*.35);g.closePath();g.fill();
-        g.fillStyle=tone.tip;g.beginPath();g.moveTo(gx-r*.16,sy-r*.35);g.lineTo(gx,sy-r*.55);g.lineTo(gx+r*.16,sy-r*.35);g.closePath();g.fill();
-      }else flyer(g,gx,sy,r,ang,beat,tone);
+      flyer(g,gx,sy,r,ang,beat,tone,fold);
     }
     g.restore();
   }
