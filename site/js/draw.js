@@ -107,6 +107,8 @@ export function lamp(g, R, x, base) {
 }
 
 // ------------------------------------------------------------ one city block per year
+// Rasterize the static illustrations once. Leaving their brush strokes queued
+// on the GPU can stall both the opening and later reads by the map canvas.
 export function buildBlock(yr, wip) {
   const R = rng((yr.seed ?? yr.year) * 7919), era = yr.era ?? eraOf(yr.year), WP = yr.wash || WASH[era];
   const W = Math.max(1, Math.round(yr.count / WIN)), lit = Math.round((yr.lit / yr.count) * W), gold = Math.min(lit, Math.round(yr.gold / WIN));
@@ -127,7 +129,7 @@ export function buildBlock(yr, wip) {
   const PADX = era <= 1 ? 30 : 18, tallF = Math.max(...builds.map((b) => b.floors));
   let x = PADX; for (const b of builds) { b.w = b.cols * CW + 12; b.h = b.floors * CH + 14; b.x = x; x += b.w + (era === 0 ? 14 + R() * 16 : 3 + R() * 9); }
   const width = Math.ceil(x + PADX), height = tallF * CH + 14 + TOP;
-  const cv = document.createElement('canvas'); cv.width = width * SS; cv.height = height * SS; const g = cv.getContext('2d');
+  const cv = document.createElement('canvas'); cv.width = width * SS; cv.height = height * SS; const g = cv.getContext('2d', { willReadFrequently: true });
   g.scale(SS, SS); g.strokeStyle = INK; g.lineCap = 'round'; g.lineJoin = 'round';
   const wx = new Float32Array(W), wy = new Float32Array(W); let wi = 0;
   const tallest = builds.reduce((a, b) => (b.floors > a.floors ? b : a));
@@ -185,7 +187,7 @@ export function buildBlock(yr, wip) {
 
 // ------------------------------------------------------------ backdrop pieces (pre-rendered once)
 export function makePaper() {
-  const cv = document.createElement('canvas'); cv.width = 512; cv.height = 512; const g = cv.getContext('2d'), R = rng(5);
+  const cv = document.createElement('canvas'); cv.width = 512; cv.height = 512; const g = cv.getContext('2d', { willReadFrequently: true }), R = rng(5);
   const id = g.createImageData(512, 512);
   for (let i = 0; i < id.data.length; i += 4) { const v = 208 + R() * 47; id.data[i] = v; id.data[i + 1] = v * .985; id.data[i + 2] = v * .95; id.data[i + 3] = 255; }
   g.putImageData(id, 0, 0); g.strokeStyle = 'rgba(90,70,40,.10)';
@@ -193,7 +195,7 @@ export function makePaper() {
   return cv;
 }
 export function makeHills(seed, color, amp, bush = '#1c2148') {
-  const cv = document.createElement('canvas'); cv.width = 2400; cv.height = 300; const g = cv.getContext('2d'), R = rng(seed), ph = [R() * 6, R() * 6, R() * 6];
+  const cv = document.createElement('canvas'); cv.width = 2400; cv.height = 300; const g = cv.getContext('2d', { willReadFrequently: true }), R = rng(seed), ph = [R() * 6, R() * 6, R() * 6];
   const yAt = (x) => 150 - amp * (Math.sin((x / 2400) * 12.566 + ph[0]) * .5 + Math.sin((x / 2400) * 31.416 + ph[1]) * .3 + Math.sin((x / 2400) * 69.115 + ph[2]) * .12);
   g.fillStyle = color; g.beginPath(); g.moveTo(0, 300); for (let x = 0; x <= 2400; x += 8) g.lineTo(x, yAt(x) + (R() - .5) * 3); g.lineTo(2400, 300); g.fill();
   g.strokeStyle = INK; g.lineCap = 'round'; for (let x = 0; x < 2400; x += 40) { g.globalAlpha = .45; rline(g, R, x, yAt(x), x + 40, yAt(x + 40), 1.4, 1.2); }
@@ -202,7 +204,7 @@ export function makeHills(seed, color, amp, bush = '#1c2148') {
   return cv;
 }
 export function makeSkyline(seed) { // distant city silhouette for the later eras
-  const cv = document.createElement('canvas'); cv.width = 2400; cv.height = 300; const g = cv.getContext('2d'), R = rng(seed);
+  const cv = document.createElement('canvas'); cv.width = 2400; cv.height = 300; const g = cv.getContext('2d', { willReadFrequently: true }), R = rng(seed);
   for (let x = 0; x < 2400;) {
     const w = 18 + R() * 46, h = 40 + R() * R() * 220; g.fillStyle = '#161b45'; g.globalAlpha = .95; g.fillRect(x, 300 - h, w, h);
     g.fillStyle = '#ffd27a'; for (let k = 0; k < (w * h) / 420; k++) { g.globalAlpha = .25 + R() * .4; g.fillRect(x + 3 + R() * (w - 6), 300 - h + 4 + R() * (h - 8), 2, 2.5); }
@@ -212,7 +214,7 @@ export function makeSkyline(seed) { // distant city silhouette for the later era
   return cv;
 }
 export function makeCloud(seed) {
-  const cv = document.createElement('canvas'); cv.width = 360; cv.height = 130; const g = cv.getContext('2d'), R = rng(seed);
+  const cv = document.createElement('canvas'); cv.width = 360; cv.height = 130; const g = cv.getContext('2d', { willReadFrequently: true }), R = rng(seed);
   g.fillStyle = '#fff'; // soft watercolour puffs: many faint overlapping discs with a flat underside
   g.save(); g.beginPath(); g.rect(0, 0, 360, 98); g.clip();
   for (let k = 0; k < 22; k++) { const u = R(), x = 50 + u * 260, r = 16 + R() * 26 * Math.sin(u * 3.14 + 0.2); g.globalAlpha = 0.05 + R() * 0.05; g.beginPath(); g.arc(x, 98 - r * 0.55 - R() * 10, Math.max(8, r), 0, 6.3); g.fill(); }
@@ -220,7 +222,7 @@ export function makeCloud(seed) {
   return cv;
 }
 export function makeRipples() {
-  const cv = document.createElement('canvas'); cv.width = 600; cv.height = 160; const g = cv.getContext('2d'), R = rng(77);
+  const cv = document.createElement('canvas'); cv.width = 600; cv.height = 160; const g = cv.getContext('2d', { willReadFrequently: true }), R = rng(77);
   g.lineCap = 'round';
   for (let k = 0; k < 70; k++) { const x = R() * 600, y = R() * 160, l = 14 + R() * 50; g.strokeStyle = R() < 0.5 ? 'rgba(10,12,40,.55)' : 'rgba(255,230,180,.13)'; rline(g, R, x, y, x + l, y, .7, 1 + R()); }
   return cv;

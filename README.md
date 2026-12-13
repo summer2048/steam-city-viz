@@ -2,15 +2,23 @@
 
 **English** · [中文](README_CN.md)
 
-An interactive, hand-drawn city built from 124,146 Steam games. A scroll-driven prologue builds the city one release year at a time; then the **Game Tag Atlas** turns 285 Steam tags into a map of pavilions you can stroll through, plan a game against, or use to find something to play. Desktop browsers, in English or Chinese. Data comes from [FronkonGames/steam-games-dataset](https://huggingface.co/datasets/FronkonGames/steam-games-dataset).
+**[Visit City of Steam](https://summer2048.github.io/steam-city-viz/) · [Go straight to the map](https://summer2048.github.io/steam-city-viz/#map)**
 
-**Live site: <https://summer2048.github.io/steam-city-viz/>** (open it in a desktop browser)
+Explore a hand-drawn city built from 124,146 Steam games. Follow the balloon as the skyline grows year by year, then wander through neighborhoods of 285 Steam tags. Save games and tags you like and use them to plan a game or find something to play.
 
-![The Game Tag Atlas at street level](docs/screenshots/atlas-street.jpg)
+The site works in desktop and mobile browsers. Switch between English and Chinese at any time. Data comes from [FronkonGames/steam-games-dataset](https://huggingface.co/datasets/FronkonGames/steam-games-dataset).
 
-## What's on the site
+![The Game Tag Atlas at night with the 2018–2024 release timeline](docs/screenshots/atlas-street.jpg)
 
-The switch at the top right of every page has three stops: **Prologue**, **Skyline** and **Tag Atlas**. Under the atlas hang its three modes, **Stroll · Plan · Find**. EN / 中文 sits beside it.
+## Your first visit
+
+The same five buttons stay at the top in every scene. Start anywhere. **How to explore** on the title screen introduces the whole visit. Open **Guide** for the current scene or choose **All routes** to return to the overview.
+
+1. **Prologue and Skyline** — Scroll to watch the city grow, or jump to Skyline for the whole view.
+2. **Tag Map** — Select a block to zoom in, a building to enter, then a cover to see game details. The ♡ on a building card saves its tag. The ♡ on a cover saves that game.
+3. **Plan a game or Find a game** — In Plan, add Cozy to Farming Sim to compare the results. In Find, try Stardew Valley and Hollow Knight together and open a recommendation to see why it fits.
+
+[See the mobile layout](docs/screenshots/mobile.jpg) · [Preview the map guide](docs/screenshots/guide.jpg)
 
 ### Prologue and Skyline
 
@@ -28,17 +36,35 @@ Search for a game you played to find its window, or show only the golden 1%. Rev
 
 ### Game Tag Atlas
 
-Each pavilion is one Steam tag. **Across**: the share of the tag's 2018–2024 games that reached 500 reviews, adjusted for release year. **Up**: the share of those games released in 2022–2024. Nearby pavilions share a block; streets, footpaths, hills, and a sea with islets, boats and birds make up the rest of the town.
+Each pavilion represents a Steam tag. Nearby pavilions form a block. Open Farming Sim and select 2018, then 2024. The pavilion grows in place as its annual releases rise from 14 to 194.
 
-**Stroll** is the map itself.
+#### Reading the map
 
-- Drag, scroll or pinch to move. Hover a pavilion for its figures: games across every year, share of new releases, 500-review rate, average positive rating, median reviews and list price, and its most-reviewed game. Terms marked * are explained under the map.
-- Select a pavilion to open it: its two map figures, related tags joined by white street routes, and its 48 best-known games as a cover mosaic. Covers can be sized by reviews, rating, list price, playtime, owners or estimated gross. A pavilion holds its tagged games from every year (Farming Sim opens with Stardew Valley), while its place on the map is measured on 2018–2024 releases.
-- Hover a block to list its pavilions; open it to see them up close. The × at the map's top left or Esc leaves a block or lets go of a pavilion (so does clicking the selected pavilion again), and the camera stays where it is.
-- Search finds tags, pavilions and games. The few tagged entries no pavilion holds (mostly software) still turn up, marked "not on the map", with the reason.
-- The map is alive: the balloon from the prologue, animals on the streets, boats, whales and seabirds at sea, drifting clouds and their shadows, shadows that turn with the sun, glints on open water, chimney steam at middle distance and blossom in close views. **Pause motion** stops all of it.
+| Look at | What it shows |
+| --- | --- |
+| Horizontal position | Farther right means a higher share of the tag’s 2018–2024 releases reached 500 reviews, adjusted for release year |
+| Vertical position | Higher up means a larger share of those games came out in 2022–2024 |
+| Building size | Releases with that tag in the selected year, on a common logarithmic scale |
+| Timeline bars | Distinct releases across the city, or releases with the selected tag when a pavilion is open. One game can belong to several tags |
 
-**♥ Liked**, the sidebar on the left, collects tags and games for the other two modes. Drag a pavilion card, a cover or a building held on the map onto it, or tap a ♡. Likes stay in this browser.
+Drag or play the **2018–2024** timeline. Select a year to see its recorded count. Between years, **≈** marks a linear estimate from the two adjacent annual counts. Pavilion positions and both axes stay fixed as the year changes.
+
+#### Exploring and saving favorites
+
+- Drag to pan and use the wheel to zoom. On a phone, drag with one finger and pinch with two. Choose **Fit** to see the whole city.
+- Open a block to see its pavilions. Select a building to follow white routes to related tags and browse up to 48 of its most-reviewed games. The cover mosaic spans all release years. Size covers by reviews, rating, list price, playtime, owners or estimated gross.
+- Search for a tag, pavilion or game. Hover over a pavilion for a statistical summary. Open **Metric definitions** for details. The × in the upper left or Esc clears the selection without moving the camera.
+- Tap ♡ to save a favorite. On desktop you can also drag buildings, pavilion cards and covers into **Liked**. Your browser stores these likes locally for both Plan and Find.
+
+#### From sunrise to nightfall
+
+The sun is already up in 2018, reaches its highest point around 2021 and sets in 2023. By 2024 the city is lit for the night. Shadows turn with the sun and are shortest at noon. The map reuses 20 illustrated lamp designs at 235 sites chosen by the density of nearby pavilions. Busy streets have more double-arm lamps, while remote stretches can be unlit. The posts stay visible by day and light up as night falls.
+
+Pause the timeline to hold the year while watching gannets dive, resurface and take off again. **Pause motion** in the upper right stops both the timeline and the ambient animation.
+
+Birds, clouds and boats animate independently at up to 60 frames per second. During playback, buildings update about 10 times per second, dropping to about 6 on phones that struggle to keep up. Panning, zooming and scrubbing bypass this limit. Actual frame rates depend on the device.
+
+### Planning and finding games
 
 **Plan a game** asks how a lane is doing, where a lane is one tag or a combo of tags.
 
@@ -50,7 +76,7 @@ Each pavilion is one Steam tag. **Across**: the share of the tag's 2018–2024 g
 
 **Find a game** recommends games from your likes.
 
-1. *Recommend based on* holds up to five games and any number of tags as cards, starting from Liked. Choose what matters: similar gameplay, rated as well or better, similar price, hidden gems, more of the tags.
+1. *Choose your favorites* holds up to five games and any number of tags as cards, starting from Liked. Choose what matters: similar gameplay, rated as well or better, similar price, hidden gems, more of the tags.
 2. Six picks, each carrying at least one of the tags (any game when there are none).
 3. Click a pick to see why it was chosen, item by item. Picks can be dragged to Liked or back into step 1.
 
@@ -60,7 +86,7 @@ Every Plan and Find view has its own link (`#map/studio/…`), and so does a sel
 | --- | --- | --- |
 | ![Prologue](docs/screenshots/timeline.jpg) | ![Skyline: the whole city, 1997–2026](docs/screenshots/skyline.jpg) | ![The Game Tag Atlas, whole map](docs/screenshots/atlas.jpg) |
 | **A pavilion** | **Plan a game** | **Find a game** |
-| ![Farming Sim open, with its covers and routes](docs/screenshots/pavilion.jpg) | ![Plan a game: Deckbuilding + Rogue-lite](docs/screenshots/plan.jpg) | ![Find a game from three liked games](docs/screenshots/find.jpg) |
+| ![Farming Sim open, with its covers and routes](docs/screenshots/pavilion.jpg) | ![Planning a Farming Sim game](docs/screenshots/plan.jpg) | ![Find a game from two favorite games](docs/screenshots/find.jpg) |
 
 ### Data and methods
 
@@ -74,7 +100,7 @@ The easiest way is the [live site](https://summer2048.github.io/steam-city-viz/)
 python scripts/serve.py
 ```
 
-On macOS and Linux use `python3`. Then open <http://localhost:8765> in a desktop browser; `#map` skips the prologue and opens the atlas. If a change doesn't show, force-reload with Ctrl+Shift+R.
+On macOS and Linux use `python3`. Open <http://localhost:8765> or [go straight to the map](http://localhost:8765/#map). If a change doesn't show, force-reload with Ctrl+Shift+R.
 
 `serve.py` pins the MIME types the site needs: on Windows, plain `python -m http.server` can serve `.js` as `text/plain`, and browsers then refuse to load the modules. Pushes to `main` deploy `site/` to GitHub Pages (`.github/workflows/pages.yml`).
 
@@ -87,6 +113,8 @@ site/                    The site: fully static, no build step, no third-party l
   js/city.js             Prologue and Skyline; hands over to the atlas
   js/draw.js             Hand-drawn helpers (balloon, clouds) and shared strings
   js/tag-atlas.js        The atlas page: side panel, search, pavilions, blocks, covers
+  js/guide.js            Route overview and scene-specific guides
+  js/tag-time.js         Year playback and annual release bars
   js/tag-map-view.js     The atlas map: camera, pavilions, labels, routes, picking
   js/tag-terrain.js      Ground: the elevated terrain mesh in WebGL, baked chunks as the fallback
   js/tag-projection.js   The bent ground projection; js/tag-routes.js lays streets and door paths on it
@@ -116,6 +144,7 @@ Kept for reference but no longer linked:
 | `site/data/city.json` | Prologue | Per-year statistics and the 2026 projection |
 | `site/data/ext.bin` + `ext.json`, `detail/` | Data page | Tags, genres, platforms, play modes, languages, owner ranges; descriptions and developers (512 games per file) |
 | `site/data/tag-atlas/atlas.json` | Atlas | The 285 pavilions (place, figures, block, related tags), the terrain and the axes |
+| `site/data/tag-atlas/annual.json` | Atlas | Annual release counts by tag and citywide. Rebuild from local game lists with `python scripts/tag_years.py` |
 | `site/data/tag-atlas/navigation.json` | Atlas | Streets, entrances, animal walks, slopes and building shadows |
 | `site/data/tag-atlas/*.webp`, `mesh/`, `sprites/` | Atlas | Baked ground, terrain mesh tiles, and the hand-drawn pavilions and props |
 | `site/data/tag-atlas/games.json` + `groups/`, `stats.json`, `covers/` | Atlas | Every game a pavilion holds (83,115, every year), each pavilion's games by reviews, its hover figures, and the covers shown first |

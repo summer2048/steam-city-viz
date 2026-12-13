@@ -2,7 +2,8 @@
 import { $, lerp, ramp, PAPER_C, CH, WW, WH, GAP, WIN, SS, TOP, CW, INK, L, WASH, blob, buildBlock, clamp, drawBalloon, drawCrane, eraOf, fmt, lamp, lang, makeCloud, makeHills, makePaper, makeRipples, makeSkyline, rline, rng, rpoly, setLang, smooth, tr, tree, wash } from './draw.js';
 import { createDistricts } from './districts.js?v=20261114a';
 import { x } from './explore.js?v=20261114a';
-import { createTagAtlas } from './tag-atlas.js?v=studio-33';
+import { createTagAtlas } from './tag-atlas.js?v=cadence-41';
+import { createGuide } from './guide.js?v=4';
 
 // ------------------------------------------------------------ main
 async function main() {
@@ -20,6 +21,31 @@ async function main() {
   const birds = (() => { const R = rng(21); return Array.from({ length: 6 }, () => ({ x: R(), y: 0.16 + R() * 0.22, v: 0.012 + R() * 0.01, ph: R() * 6, s: 0.7 + R() * 0.6 })); })();
   const rain = (() => { const R = rng(29); return Array.from({ length: 90 }, () => [R(), R(), 0.6 + R() * 0.8]); })();
   const stars = (() => { const R = rng(3); return Array.from({ length: 170 }, () => [R(), R() * 0.62, 0.5 + R() * 1.4, R()]); })();
+  // Paint the night stationery once from the opening's own artwork.
+  function paintStationery() {
+    const sheet = document.createElement('canvas');
+    const ctx = sheet.getContext('2d');
+    const savePattern = name => document.documentElement.style.setProperty(name, `url("${sheet.toDataURL()}")`);
+    sheet.width = 1440; sheet.height = 200;
+    const dusk = ctx.createLinearGradient(0, 0, 0, 200);
+    dusk.addColorStop(0, '#0d102e'); dusk.addColorStop(.54, '#282858'); dusk.addColorStop(1, '#9b5771');
+    ctx.fillStyle = dusk; ctx.fillRect(0, 0, 1440, 200);
+    for (const [x, y, r, brightness] of stars) {
+      ctx.fillStyle = `rgba(255,241,201,${.25 + .7 * brightness})`;
+      ctx.beginPath(); ctx.arc(x * 1440, y * 260, r * 1.3, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.drawImage(SKYLINE, 0, 60, 1440, 140);
+    ctx.globalAlpha = .12; ctx.drawImage(PAPER, 0, 0, 1440, 200);
+    savePattern('--night-city');
+    sheet.width = 140; sheet.height = 128;
+    drawBalloon(ctx, 70, 62, .08, 0, 1);
+    savePattern('--airship');
+    sheet.width = sheet.height = 192;
+    ctx.globalAlpha = .13;
+    ctx.drawImage(PAPER, 0, 0);
+    savePattern('--grain');
+  }
+  paintStationery();
   const puffs = [];
   let fontFamily = getComputedStyle(document.body).fontFamily;
 
@@ -57,27 +83,37 @@ async function main() {
   const cap = $('#cap'), capH = $('#cap h2'), capP = $('#cap p'), title = $('#title'), hud = $('#hud'), yearEl = $('#year'), countEl = $('#count');
   const tip = $('#tip'), hint = $('#hint'), legend = $('#legend'), tools = $('#tools'), enter = $('#enter');
   const jumpBox = $('#jump'), jumps = [...jumpBox.querySelectorAll('button')], jumpThumb = jumpBox.querySelector('.jump-thumb'), jumpLine = jumpBox.querySelector('.jump-line');
-  const subBox = $('#stMode'), subs = [...subBox.querySelectorAll('button')];   // hangs under the atlas stop; studio.js marks the current one
   let jumpStops = null, jumpKey = '', jumpDrag = null, jumpSkipClick = false;
-  // The switch's words live here, with the code that uses them: draw.js is imported without a cache key.
-  // [label, the three stops [long, short, tooltip], the atlas's label, its three ways in [name, tooltip]]
   const JUMP = {
-    en: ['Jump to', [['Prologue', 'Prologue', 'From the start: how the games built the city, year by year'], ['Skyline', 'Skyline', 'The whole city, 1997–2026'], ['Tag Atlas', 'Atlas', 'The Game Tag Atlas: stroll, plan a game, find a game']],
-      'Ways into the atlas', [['Stroll', 'Walk the tag atlas: see which tags and games there are, and mark the ones you like'], ['Plan', 'Plan a game: see how crowded a lane is and compare past success by price and languages'], ['Find', 'Find a game: picks based on the games and tags you like, with reasons']]],
-    zh: ['跳转到', [['序章', '序章', '从头看：游戏如何一年年建起这座城'], ['天际线', '天际线', '1997–2026 年的整座城'], ['标签地图', '地图', '游戏标签地图：逛城、做游戏、找游戏']],
-      '地图的三种用法', [['逛城', '逛游戏标签地图：看看有哪些标签和游戏，标记感兴趣的'], ['做游戏', '做一款游戏：看同类竞争有多激烈，比较不同价格档和语言数的历史成功率'], ['找游戏', '找游戏玩：根据你喜欢的游戏和标签推荐，并说明理由']]],
+    en: [
+      ['Prologue', 'Opening', 'Watch the city grow year by year'],
+      ['Skyline', 'Skyline', 'View the whole city from 1997 to 2026'],
+      ['Tag Map', 'Map', 'Explore buildings and blocks and save your favorites'],
+      ['Plan a game', 'Plan', 'Compare tags, prices and languages'],
+      ['Find a game', 'Find', 'Get recommendations based on games and tags you like'],
+    ],
+    zh: [
+      ['序章', '序章', '从头看城市如何一年年建成'],
+      ['天际线', '天际线', '看 1997–2026 年的整座城'],
+      ['标签地图', '地图', '逛建筑和街坊，收藏喜欢的标签和游戏'],
+      ['做游戏', '做游戏', '组合标签，比较价格和语言方案'],
+      ['找游戏', '找游戏', '根据喜欢的游戏和标签查看推荐'],
+    ],
   };
   function applyLang() {
     const t = tr(); document.documentElement.lang = lang === 'zh' ? 'zh-CN' : 'en'; document.title = t.doc; CAPS = t.caps(capData); cap.dataset.k = '';
     $('#title h1').textContent = t.title; $('#title-sub').innerHTML = t.sub(fmt(data.total)); hint.textContent = t.hint;
     $('#l-dark').textContent = t.lDark; $('#l-lit').textContent = t.lLit; $('#l-gold').textContent = t.lGold; $('#l-unit').textContent = t.unit;
-    $('#gold').textContent = goldOnly ? t.goldOff : t.goldOn; q.placeholder = t.qIdle; $('#enter').textContent = t.enter + ' →'; districts.relang();
-    const [jumpLabel, jumpWords, subLabel, subWords] = JUMP[lang] || JUMP.en;
-    jumpBox.setAttribute('aria-label', jumpLabel); subBox.setAttribute('aria-label', subLabel);
-    jumps.forEach((b, i) => { b.innerHTML = '<span class="lg"></span><span class="sm"></span>'; b.firstChild.textContent = jumpWords[i][0]; b.lastChild.textContent = jumpWords[i][1]; b.title = jumpWords[i][2]; });
-    subs.forEach((b, i) => { b.textContent = subWords[i][0]; b.title = subWords[i][1]; });
+    $('#gold').textContent = goldOnly ? t.goldOff : t.goldOn; q.placeholder = t.qIdle; $('#enter').textContent = (lang === 'zh' ? '进入标签地图' : 'Explore the tag map') + ' →'; districts.relang();
+    const jumpWords = JUMP[lang] || JUMP.en;
+    jumpBox.setAttribute('aria-label', lang === 'zh' ? '切换阶段' : 'Choose a stage');
+    jumps.forEach((b, i) => {
+      const [label, short, tip] = jumpWords[i];
+      b.innerHTML = `<span class="lg">${label}</span><span class="sm">${short}</span>`;
+      b.title = tip;
+    });
     remeasureJump(); $('#credit').textContent = t.credit; $('#card-link').textContent = t.steam;
-    tagAtlas.relang();
+    tagAtlas.relang(); updateGuide();
     for (const b of document.querySelectorAll('#lang button')) b.classList.toggle('on', b.dataset.lang === lang);
     fontFamily = getComputedStyle(document.body).fontFamily;
     if (lastCard) openCard(lastCard, true);
@@ -101,6 +137,7 @@ async function main() {
   const districts = createDistricts({ cv, g, openCard, closeCard: () => card.classList.remove('on'), getMouse: () => mouse, onExit: () => { mode = 'story'; document.body.classList.remove('part2'); } });
   const tagAtlas = createTagAtlas({
     onExit: () => leaveAtlas(),
+    onMode: m => { if (m && mode === 'tags') { settle(); jumpShow(currentStop()); } },
   });
   enter.addEventListener('click', () => {
     card.classList.remove('on'); mode = 'tags'; document.body.classList.add('part2');
@@ -123,54 +160,56 @@ async function main() {
     // the original districts are retired: their old links (#map?view=districts...) open the tag atlas
     enter.click();
   }
-  if (location.hash.startsWith('#map')) setTimeout(routeMap);
   addEventListener('hashchange', routeMap);
   $('#gold').addEventListener('click', (e) => { goldOnly = !goldOnly; e.currentTarget.classList.toggle('on', goldOnly); e.currentTarget.textContent = goldOnly ? tr().goldOff : tr().goldOn; });
-  // ---- the jump switch (top right, on both pages): Prologue, Skyline (the 1997–2026 panorama) or the Tag Atlas,
-  // and under the atlas its own three ways in: Stroll · Plan · Find
+  // The same paper slider follows the story and all three atlas modes.
   const settle = () => { jumpBox.classList.add('settle'); setTimeout(() => jumpBox.classList.remove('settle'), 320); };
   function jumpTo(i) {
     card.classList.remove('on');
-    if (i === 2) { if (mode === 'tags') { settle(); jumpKey = ''; jumpShow(2); tagAtlas.mode('map'); } else enter.click(); return; }
+    if (i >= 2) { modeTo(jumps[i].dataset.m); return; }
     leaveAtlas(); settle();
     scrollTo({ top: i ? (document.documentElement.scrollHeight - innerHeight) * 0.97 : 0, behavior: 'instant' });
   }
   function modeTo(m) {
     card.classList.remove('on');
-    if (mode === 'tags') { tagAtlas.mode(m); return; }
+    if (mode === 'tags') { tagAtlas.mode(m); remeasureJump(); return; }
     if (m !== 'map') history.replaceState(null, '', location.pathname + location.search + (m === 'player' ? '#map/studio/player' : '#map/studio/lane'));
     enter.click();
   }
-  subs.forEach((b) => b.addEventListener('click', () => modeTo(b.dataset.m)));
-  // Stop i's left edge and width inside the switch, measured once per language and size; the sub-switch's stem
-  // is set under the atlas stop at the same time.
-  const stops = () => jumpStops || (jumpStops = measureStops());
-  function measureStops() {
-    const st = jumps.map((b) => [b.offsetLeft, b.offsetWidth]), [l, w] = st[2];
-    subBox.style.setProperty('--stem', Math.max(6, jumpBox.clientWidth - l - w / 2 - 0.75) + 'px');
-    return st;
-  }
+  const tour = $('#tour');
+  const scenes = ['story', 'skyline', ...jumps.slice(2).map(b => b.dataset.m)];
+  const currentStop = () => mode === 'tags'
+    ? scenes.indexOf(document.body.dataset.cityMode || 'map')
+    : pT >= P.full1 - 0.01 ? 1 : 0;
+  const updateGuide = createGuide(
+    target => jumpTo(scenes.indexOf(target)),
+    () => scenes[currentStop()]
+  );
+  const stops = () => jumpStops || (jumpStops = jumps.map(b => [b.offsetLeft, b.offsetWidth]));
   addEventListener('resize', remeasureJump);
   document.fonts?.ready.then(remeasureJump);
   // new labels or a new size: measure again. On the atlas the story's frame loop is parked, so the thumb is redrawn here.
-  function remeasureJump() { jumpStops = null; jumpKey = ''; if (document.body.classList.contains('part2')) jumpShow(2); }
-  // The thumb at position u: 0, 1 and 2 are the stops. On a stop it covers the label; between stops it shrinks to a
+  function remeasureJump() { jumpStops = null; jumpKey = ''; if (mode === 'tags') jumpShow(currentStop()); }
+  // The thumb at position u: each button is a stop. On a stop it covers the label; between stops it shrinks to a
   // knob on the rail, which is inked from the first stop up to it.
   function jumpShow(u) {
-    const st = stops(), i = Math.min(1, Math.floor(u)), f = u - i, [l0, w0] = st[i], [l1, w1] = st[i + 1];
+    const st = stops(), i = Math.min(st.length - 2, Math.floor(u)), f = u - i, [l0, w0] = st[i], [l1, w1] = st[i + 1];
     const c = lerp(l0 + w0 / 2, l1 + w1 / 2, f), m = smooth(clamp(Math.min(f, 1 - f) / 0.07)), full = jumpBox.clientHeight - 6;
     const width = lerp(lerp(w0, w1, f), 12, m), height = lerp(full, 10, m), top = lerp(3, jumpBox.clientHeight - 8, m);
     const key = [c, width, height, top].map((v) => v.toFixed(1)).join('/');
     if (key === jumpKey) return; jumpKey = key;
     Object.assign(jumpThumb.style, { transform: `translateX(${c - width / 2}px)`, width: width + 'px', height: height + 'px', top: top + 'px', borderRadius: m > 0.5 ? '6px' : '' });
-    const a = st[0][0] + st[0][1] / 2, b = st[2][0] + st[2][1] / 2;
+    const a = st[0][0] + st[0][1] / 2, b = st.at(-1)[0] + st.at(-1)[1] / 2;
     jumpLine.style.transform = `translateX(${a}px)`; jumpLine.style.width = b - a + 'px'; jumpLine.firstChild.style.width = Math.max(0, c - a) + 'px';
     const near = Math.round(u); jumps.forEach((btn, k) => { const on = k === near && Math.abs(u - near) < 0.02; btn.classList.toggle('on', on); if (on) btn.setAttribute('aria-current', 'true'); else btn.removeAttribute('aria-current'); });
   }
   const jumpPos = (clientX) => {
     const st = stops(), r = jumpBox.getBoundingClientRect(), x = clientX - r.left, mid = st.map(([l, w]) => l + w / 2);
-    if (x <= mid[0]) return 0; if (x >= mid[2]) return 2;
-    const i = x < mid[1] ? 0 : 1; return i + (x - mid[i]) / (mid[i + 1] - mid[i]);
+    const right = mid.findIndex(c => c >= x);
+    if (right < 0) return mid.length - 1;
+    if (!right) return 0;
+    const i = right - 1;
+    return i + (x - mid[i]) / (mid[right] - mid[i]);
   };
   jumpBox.addEventListener('pointerdown', (e) => { if (e.button) return; jumpDrag = { x: e.clientX, moved: false }; });
   addEventListener('pointermove', (e) => {
@@ -183,11 +222,14 @@ async function main() {
     if (!moved) return;
     jumpSkipClick = true; setTimeout(() => { jumpSkipClick = false; }, 0); jumpKey = ''; jumpTo(Math.round(jumpPos(e.clientX)));
   });
-  addEventListener('pointercancel', () => { jumpDrag = null; jumpBox.classList.remove('drag'); jumpKey = ''; });
+  addEventListener('pointercancel', () => { jumpDrag = null; jumpBox.classList.remove('drag'); remeasureJump(); });
   jumps.forEach((b, i) => b.addEventListener('click', () => { if (!jumpSkipClick) jumpTo(i); }));
   jumpBox.addEventListener('keydown', (e) => {
     const i = jumps.indexOf(document.activeElement), d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
-    if (i < 0 || !d) return; e.preventDefault(); jumps[(i + d + 3) % 3].focus();
+    if (i < 0 || !d) return;
+    e.preventDefault();
+    const n = jumps.length;
+    jumps[(i + d + n) % n].focus();
   });
 
   // ---- search: find your game's window (the big tables load on first use)
@@ -230,7 +272,7 @@ async function main() {
 
   // ---- frame
   function frame(now) {
-    if (mode === 'tags') { requestAnimationFrame(frame); return; }
+    if (mode === 'tags' || tour.open) { requestAnimationFrame(frame); return; }
     if (mode === 'districts') { districts.draw(now); requestAnimationFrame(frame); return; }
     const t = now / 1000;
     p = reduce ? pT : lerp(p, pT, 0.085); if (Math.abs(p - pT) < 1e-5) p = pT;
@@ -422,6 +464,7 @@ async function main() {
     if (hover && mouse && building > 0.5) { tip.textContent = hover + (hoverCard ? t9.click : ''); tip.style.opacity = 1; tip.style.transform = `translate(${Math.min(mouse[0] + 16, W - 300)}px,${mouse[1] + 18}px)`; } else tip.style.opacity = 0;
     requestAnimationFrame(frame);
   }
+  if (location.hash.startsWith('#map')) routeMap();
   document.body.classList.add('ready');
   requestAnimationFrame(frame);
 }

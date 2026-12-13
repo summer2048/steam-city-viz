@@ -3,7 +3,7 @@
 // above the map, so it moves at the air layer's frame rate at every zoom. Vessels and animals keep to deep water,
 // which the regional plate paints in a bluer tone than shoals and land, and stay clear of the outlying landforms,
 // the island's shore and its labels.
-import {createBirds} from './tag-birds.js';
+import {createBirds} from './tag-birds.js?v=lantern-40';
 const tau=2*Math.PI;
 const clamp=(n,lo,hi)=>Math.min(hi,Math.max(lo,n));
 const smooth=t=>{t=clamp(t,0,1);return t*t*(3-2*t);};

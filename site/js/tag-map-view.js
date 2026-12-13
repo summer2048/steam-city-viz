@@ -1,30 +1,105 @@
 // One orthographic camera serves every zoom level. Survey pins and buildings have separate positions.
-import {cityLife,paintAnimal} from './tag-life.js?v=studio-33';
-import {routePainter} from './tag-routes.js';
+import {cityLife,paintAnimal,rasterSheet,panLayer} from './tag-life.js?v=cadence-41';
+import {annualValue,annualText} from './tag-time.js?v=cadence-41';
+import {routePainter} from './tag-routes.js?v=cadence-41';
 import {createTerrain} from './tag-terrain.js';
 const BASE = 'data/tag-atlas/';
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 import {mapGround as project} from './tag-projection.js';
 
-export function createMapView(canvas, atlas, nav, callbacks) {
-  const g = canvas.getContext('2d');
+export function createMapView(canvas, atlas, nav, annual, callbacks) {
+  // Rasterize the many small sprite stamps and their shadow / light layers
+  // on the same backing store, avoiding per-frame GPU readbacks between them.
+  const g = canvas.getContext('2d',{willReadFrequently:true});
   const {tags, sprites, terrain, axes} = atlas;
-  const liveTerrain=createTerrain(atlas,request);
+  let groundKey='';
+  const liveTerrain=createTerrain(atlas,()=>{groundKey='';request();});
   const bounds = terrain.bounds;
-  const center = [bounds[0] + bounds[2]/2, bounds[1] + bounds[3]/2];
   const cache = new Map(), masks = new Map(), contacts = new Map();
   const tagById = new Map(tags.map(t => [t.id,t]));
   const blockById=new Map(terrain.blocks.map(b=>[b.id,b]));
   function site(id,cell,z=0,tag=null,scale=1,block=tag?.block){
     const [x,y]=project(cell);return {id,tag,scale,block,depth:y,pos:[x,y-z]};
   }
-  const buildings = tags.map(tag => site(tag.id,tag.cell,tag.z,tag));
-  const buildingsByDepth=[...buildings].sort((a,b)=>a.depth-b.depth||a.pos[0]-b.pos[0]);
-  const props = terrain.decor.map(([id,u,v,z,block]) => site(id,[u,v],z,null,blockById.get(block)?.decorScale||1,block));
-  const decals = props.filter(p => !sprites[p.id].cells.length);
-  const sorted = [...buildings,...props.filter(p => sprites[p.id].cells.length)].sort((a,b) => a.depth-b.depth || a.pos[0]-b.pos[0]);
+  // Give every building the same logarithmic size scale, independent of the
+  // original illustration dimensions. The minimum keeps small tags clickable.
+  const peak=Math.max(...Object.values(annual.releases).flat());
+  const span=n=>145+375*Math.log1p(n/140)/Math.log1p(peak/140);
+  const buildings = tags.map(tag => {
+    const obj=site(tag.id,tag.cell,tag.z,tag),sp=sprites[tag.id];
+    // The survey anchor is near the front door. Cast from inside the footprint,
+    // about a fifth of the base width above the front edge in this projection.
+    if(sp?.measuredBaseWidth)obj.shadowInset=Math.max(0,.21*sp.measuredBaseWidth-(sp.size[1]-sp.anchor[1]));
+    const size=sp?Math.sqrt(sp.size[0]*sp.size[1]):1;
+    obj.baseSize=size;
+    obj.releases=annual.releases[tag.id];
+    return obj;
+  });
+  function maxBounds(obj){
+    const sp=sprites[obj.id];
+    const k=obj.tag?span(Math.max(...obj.releases))/obj.baseSize:obj.scale;
+    const x=obj.pos[0]-(sp?.anchor[0]||0)*k,y=obj.pos[1]-(sp?.anchor[1]||0)*k;
+    return [x,y,x+(sp?.size[0]||0)*k,y+(sp?.size[1]||0)*k];
+  }
+  // Fit the outermost facades at their maximum size, leaving the sea pannable.
+  const edges=buildings.map(maxBounds);
+  const limits=[0,1].map(axis=>[Math.min(...edges.map(e=>e[axis])),Math.max(...edges.map(e=>e[axis+2]))]);
+  const center=limits.map(([a,b])=>(a+b)/2);
+  const [cityWidth,cityHeight]=limits.map(([a,b])=>b-a);
   const roads=routePainter(nav,tags);
-  const life=cityLife(canvas.parentElement.querySelector('.atlas-sky'),nav,[...buildings,...props],request,terrain.landscape,bounds);
+  const byDepth=(a,b)=>a.depth-b.depth||a.pos[0]-b.pos[0];
+  const buildingsByDepth=[...buildings].sort(byDepth);
+  // Relocate the atlas's freestanding lamp sprites to the curbs. Wall
+  // fixtures stay on site. Keep the original slope index for other props.
+  const props=[],districtStyles=new Map();
+  terrain.decor.forEach(([id,u,v,z,block],i)=>{
+    const n=Number(id.slice(1));
+    if((n>=9&&n<=13)||(n>=176&&n<=185)||(n>=246&&n<=250)){
+      if(!districtStyles.has(block))districtStyles.set(block,new Set());
+      districtStyles.get(block).add(n<176?n-9:(n-176)%5);
+      return;
+    }
+    const obj=site(id,[u,v],z,null,blockById.get(block)?.decorScale||1,block);
+    obj.slope=nav.slopes[buildings.length+i];
+    props.push(obj);
+  });
+  const lamps=roads.lamps.map(({pos,depth,door,spacing})=>{
+    const block=tagById.get(door).block;
+    // Keep each frontage consistent with its district's original artwork.
+    // Double arms line the busiest streets, single arms the next tier.
+    const variants=[...(districtStyles.get(block)||[0])];
+    const variant=variants[Number(door.slice(1))%variants.length];
+    const base=spacing===4?181:spacing===6?176:Number(block.slice(1))%2?9:246;
+    const id='D'+String(base+variant).padStart(3,'0');
+    return {id,pos,depth,block,scale:1,slope:0,streetLamp:true};
+  });
+  props.push(...lamps);
+  const decals=props.filter(p=>!sprites[p.id].cells.length);
+  const sorted=[...buildings,...props.filter(p=>sprites[p.id].cells.length)].sort(byDepth);
+  const compactScene=sorted.filter(o=>o.tag||o.streetLamp);
+  // At distance, cache the scenery that can be drawn before every pavilion.
+  // Propagate overlaps in depth order: a tree in front of a moving facade (or
+  // another such tree) must remain in the live scene. The grid is built once.
+  const backdrop=[],foreground=[];
+  function partitionScenery(){
+    const grid=new Map();
+    for(const obj of sorted){
+      const rect=maxBounds(obj),[x,y,r,b]=rect,cells=[];
+      for(let u=Math.floor(x/320);u<=Math.floor(r/320);u++){
+        for(let v=Math.floor(y/320);v<=Math.floor(b/320);v++){
+          const key=u+','+v;
+          if(!grid.has(key))grid.set(key,[]);
+          cells.push(grid.get(key));
+        }
+      }
+      if(obj.tag||obj.streetLamp||cells.some(cell=>cell.some(a=>x<a[2]&&y<a[3]&&r>a[0]&&b>a[1]))){
+        foreground.push(obj);
+        for(const cell of cells)cell.push(rect);
+      }else backdrop.push(obj);
+    }
+  }
+  partitionScenery();
+  const life=cityLife(canvas.parentElement.querySelector('.atlas-sky'),nav,[...buildings,...props],request,terrain.landscape,bounds,lamps,()=>frame!==0);
   life.onPreference(callbacks.onMotion);
   let traceTarget=null,showRouteNames=false;
   const feature = new Map(buildings.map(b => [b.id,b]));
@@ -49,17 +124,32 @@ export function createMapView(canvas, atlas, nav, callbacks) {
   let width=1, height=1, ratio=1, fit=1, frame=0, selected=null, hover=null, zoom=1;
   let focus=[...center], active=false, start=null, moved=false, pinch=null, visible=[], labels=[];
   let reportedHover, hoveredSign=null, flight=null, painted=false;
-  const emphasis=new Map(), motionPreference=matchMedia('(prefers-reduced-motion: reduce)');
+  const motionPreference=matchMedia('(prefers-reduced-motion: reduce)');
+  const sharedSheets=new Set(['overview.webp',terrain.landscape?.plate,terrain.landscape?.sheet]);
+  const decoding=new WeakSet();
+  const pendingBase=new Set(['terrain.webp','overview.webp']);
   const load = file => {
     if (!cache.has(file)) {
       const img=new Image();
-      img.onload=request;
-      img.onerror=() => { img.onerror=null; request(); };
+      // Let the browser decode large sheets off the animation path before
+      // their first draw. The initial view may keep animating in the meantime.
+      if(file==='terrain.webp'||sharedSheets.has(file))decoding.add(img);
+      img.onload=async()=>{
+        if(decoding.has(img)){
+          try{await img.decode();}catch{/* Fall back to drawing the loaded image. */}
+          decoding.delete(img);
+        }
+        pendingBase.delete(file);
+        if(sharedSheets.has(file))cache.set(file,rasterSheet(img));
+        if(file==='terrain.webp'||file.startsWith('mesh/'))groundKey='';
+        request();
+      };
+      img.onerror=() => { pendingBase.delete(file); request(); };
       img.src=BASE+file;
       cache.set(file,img);
     }
     const img=cache.get(file);
-    return img.complete && img.naturalWidth ? img : null;
+    return img instanceof HTMLCanvasElement||img.complete&&img.naturalWidth&&!decoding.has(img) ? img : null;
   };
   const screen = ([x,y]) => [(x-focus[0])*fit*zoom+width/2,(y-focus[1])*fit*zoom+height/2];
   const world = ([x,y]) => [(x-width/2)/(fit*zoom)+focus[0],(y-height/2)/(fit*zoom)+focus[1]];
@@ -148,7 +238,7 @@ export function createMapView(canvas, atlas, nav, callbacks) {
       ctx.strokeStyle='rgba(255,221,147,.98)';ctx.lineWidth=2.4;ctx.stroke(path);
     }else if(selected){
       const obj=feature.get(selected),[x,y]=map(obj.pos);
-      const radius=Math.max(22,s*sprites[obj.id].size[0]*.70);
+      const radius=Math.max(22,s*sprites[obj.id].size[0]*obj.scale*.70);
       const wash=ctx.createRadialGradient(x,y-radius*.27,radius*.4,x,y-radius*.27,radius*3);
       wash.addColorStop(0,'rgba(41,64,61,0)');wash.addColorStop(1,'rgba(41,64,61,.12)');
       ctx.fillStyle=wash;ctx.fillRect(0,0,w,h);
@@ -181,23 +271,38 @@ export function createMapView(canvas, atlas, nav, callbacks) {
     }
     return null;
   }
-  function request(){if(active && !frame)frame=requestAnimationFrame(draw);}
+  // Clock-driven scenery and the timeline share a slow redraw budget.
+  // Pointer input, camera movement, asset loads and explicit seeks bypass it.
+  let nextGround=0;
+  function request(ambient=false){
+    if(!active||frame)return;
+    if(ambient){
+      const now=performance.now(),interval=lowPower?1000/6:100;
+      if(now<nextGround)return;
+      nextGround=Math.max(nextGround+interval,now+.75*interval);
+    }
+    frame=requestAnimationFrame(draw);
+  }
+  let slowFrames=0,lowPower=false;
   let place=null;   // the canvas centre on the page when last measured
   function size() {
     const r=canvas.getBoundingClientRect();
-    const nextRatio=Math.min(devicePixelRatio||1,2),before=place,scale=fit*zoom;
+    // Keep the map near two megapixels on dense desktop displays. DOM labels
+    // and axes retain the device resolution, small screens keep up to 2x.
+    const cap=lowPower&&r.width<600?1.4:2;
+    const nextRatio=Math.min(devicePixelRatio||1,cap,Math.max(1,Math.sqrt(2000000/(r.width*r.height))));
+    const before=place,scale=fit*zoom;
     place=[r.left+scrollX+r.width/2,r.top+scrollY+r.height/2];
     if(!r.width||!r.height||(width===r.width&&height===r.height&&ratio===nextRatio))return false;
     interruptCamera();hoveredSign=null;width=r.width;height=r.height;ratio=nextRatio;
-    canvas.parentElement.style.setProperty('--atlas-ruler-width',rulerWidth()+'px');
     ({leaders,grouped}=width<550?smallGroups:wideGroups);
     canvas.width=Math.round(width*ratio);canvas.height=Math.round(height*ratio);
-    fit=Math.min((width-Math.min(56,width*.15))/bounds[2],(height-Math.min(92,height*.17))/bounds[3]);
+    fit=Math.min((width-Math.min(48,width*.1))/cityWidth,(height-Math.min(90,height*.18))/cityHeight);
     // The side panel widens while a pavilion is open. Keep an automatic framing on its group, without a flight.
     if(framing){const [point,level]=frameTarget(framing);focus=boundedFocus(point,level);zoom=level;}
     // Otherwise (a pavilion let go, the panel narrowing) the map stays put on the page: same scale, and each spot
     // keeps what it showed; the canvas only uncovers or hides its edges.
-    else if(painted&&before){zoom=scale/fit;focus=[focus[0]+(place[0]-before[0])/scale,focus[1]+(place[1]-before[1])/scale];}
+    else if(painted&&before&&!(zoom===1&&focus[0]===center[0]&&focus[1]===center[1])){zoom=scale/fit;focus=[focus[0]+(place[0]-before[0])/scale,focus[1]+(place[1]-before[1])/scale];}
     request();return true;
   }
   // The observer runs after this frame's draw, and resizing cleared the canvas: paint now, not a blank frame first.
@@ -250,14 +355,14 @@ export function createMapView(canvas, atlas, nav, callbacks) {
   function magnify(factor, point=[width/2,height/2]) {
     interruptCamera();framing=null;pointBlock(null);hover=null;
     // A resize that kept the map's scale can leave the zoom outside these limits: the next step then only moves back toward them.
-    const fixed=world(point);zoom=clamp(zoom*factor,Math.min(.85,zoom),Math.max(16,1.15/fit,zoom));
+    const fixed=world(point);zoom=clamp(zoom*factor,Math.min(.7,zoom),Math.max(16,1.15/fit,zoom));
     const now=world(point);focus=[focus[0]+fixed[0]-now[0],focus[1]+fixed[1]-now[1]];
     constrain();request();
   }
   function reset(){size();moveCamera(center,1);}
   // Stroll opens on the busiest neighbourhood: of the views at this zoom centred on a pavilion, the one whose inner
   // four-fifths hold the most pavilions, re-centred on them.
-  const OPENING=2.9;
+  const OPENING=2.45;
   function openingFocus(level){
     const w=width/(fit*level)*.4,h=height/(fit*level)*.4;
     let best=center,most=-1;
@@ -274,7 +379,7 @@ export function createMapView(canvas, atlas, nav, callbacks) {
     size();load('sprites/'+id+'.webp');
     moveCamera([item.pos[0],item.pos[1]-100],Math.max(level,zoom,.32/fit));
   }
-  // Fit a group of pavilions (and optionally the open street routes) into the map, clear of the rulers and the
+  // Fit a group of pavilions (and optionally the open street routes) into the map, clear of the controls and the
   // labels above the roofs, but never closer than a single located pavilion.
   function frameTarget({ids,routes}){
     const coords=routes?roads.active().flatMap(r=>r.points):[];
@@ -285,7 +390,7 @@ export function createMapView(canvas, atlas, nav, callbacks) {
     }
     const xs=coords.map(p=>p[0]),ys=coords.map(p=>p[1]);
     const l=Math.min(...xs),r=Math.max(...xs),t=Math.min(...ys),b=Math.max(...ys);
-    const left=rulerWidth()+28,right=Math.max(left+80,width-28),top=62,bottom=Math.max(top+80,height-rulerHeight-24);
+    const left=28,right=Math.max(left+80,width-28),top=62,bottom=Math.max(top+80,height-24);
     const level=clamp(Math.min((right-left)/(r-l+1),(bottom-top)/(b-t+1))/fit,.78,Math.max(.78,.32/fit));
     const k=fit*level;
     return [[(l+r)/2-((left+right)/2-width/2)/k,(t+b)/2-((top+bottom)/2-height/2)/k],level];
@@ -295,10 +400,39 @@ export function createMapView(canvas, atlas, nav, callbacks) {
     for(const id of f.ids)load('sprites/'+id+'.webp');
     const [point,level]=frameTarget(f);moveCamera(point,level);framing=f;
   }
-  const selectionScale=1.4;
-  const buildingScale=obj=>obj.id===selected?selectionScale:1;
-  function geometry(obj,enlarge=true) {
-    const [x,y]=screen(obj.pos),sp=sprites[obj.id],s=fit*zoom*obj.scale*Math.max(buildingScale(obj),1+(enlarge&&obj.tag?(emphasis.get(obj.id)||0)*.19:0));
+  let yearPosition=-1,targetYear=0;
+  function setYear(position,automatic=false){
+    targetYear=position;
+    if(yearPosition===position)return;
+    if(flight)interruptCamera();
+    if(!automatic)applyYear();
+    request(automatic);
+  }
+  // Sample the latest slider position once per ground frame. Geometry,
+  // labels, hit boxes and shadows all refer to that same instant.
+  function applyYear(){
+    if(yearPosition===targetYear)return;
+    const position=yearPosition=targetYear;
+    for(const obj of buildings){
+      obj.span=span(annualValue(obj.releases,position));
+      obj.scale=obj.span/obj.baseSize;
+    }
+    life.setDay(position/(annual.years.length-1));
+  }
+  const clustered=obj=>grouped.has(obj.id)&&!leaders.has(obj.id);
+  function spriteStyle(s,clusterFade,k=veil){
+    const detail=clamp(.76+s,0,1)*(1-.18*life.night());
+    function opacity(obj){
+      if(!obj.tag)return detail*veiled(obj,k);
+      return (clustered(obj)?1-clusterFade:1)*veiled(obj,k);
+    }
+    // Only settings that change the static scenery belong in the cache key.
+    const compact=width<600&&s<.06;
+    const key=[selected,clusterFade,k,veilBlock,...(veilIds||[])].join('|');
+    return {opacity,key,detail,compact};
+  }
+  function geometry(obj) {
+    const [x,y]=screen(obj.pos),sp=sprites[obj.id],s=fit*zoom*obj.scale;
     if(!sp)return [x-5,y-5,10,10];
     return [x-sp.anchor[0]*s,y-sp.anchor[1]*s,sp.size[0]*s,sp.size[1]*s];
   }
@@ -350,6 +484,8 @@ export function createMapView(canvas, atlas, nav, callbacks) {
     if(!interior){
       const [x,y]=map(region.bounds),image=load(region.plate);
       if(image)ctx.drawImage(image,x,y,region.bounds[2]*s,region.bounds[3]*s);
+      // Cool the water behind the land so the coast stays distinct at night.
+      ctx.save();ctx.globalAlpha=.09+.32*life.night();ctx.fillStyle='#364d9a';ctx.fillRect(0,0,w,h);ctx.restore();
     }
     waterLife(ctx,map,w,h,s,region,interior);
     const sheet=load(region.sheet);if(!sheet)return;
@@ -361,20 +497,44 @@ export function createMapView(canvas, atlas, nav, callbacks) {
     }
     ctx.restore();
   }
-  function terrainLayer(s) {
-    const [x,y]=screen(bounds);const img=load('terrain.webp');
+  // Keep a half-resolution terrain for wide views. Resampling the 7936 × 3840
+  // original on every timeline frame can evict the decoded sprite sheets.
+  let overviewTerrain;
+  function terrainImage(s){
+    const image=load('terrain.webp');
+    if(!image||s*ratio>.125)return image;
+    overviewTerrain??=rasterSheet(image,.5);
+    return overviewTerrain;
+  }
+  // Only the land is static. Keep water, lamps and the moving light outside
+  // this cache, and read the WebGL surface just once per camera position.
+  const land=document.createElement('canvas'),lc=land.getContext('2d',{willReadFrequently:true});
+  function terrainLayer(s){
     landscapeLayer(g,screen,width,height,s);
-    if(img)g.drawImage(img,x,y,bounds[2]*s,bounds[3]*s);
+    const key=[width,height,ratio,s,...focus].join('/');
+    if(key!==groundKey){
+      groundKey=key;
+      if(land.width!==canvas.width||land.height!==canvas.height){
+        land.width=canvas.width;land.height=canvas.height;
+      }
+      lc.setTransform(ratio,0,0,ratio,0,0);lc.clearRect(0,0,width,height);
+      paintTerrain(lc,s);
+    }
+    g.drawImage(land,0,0,land.width/ratio,land.height/ratio);
+  }
+  function paintTerrain(ctx,s) {
+    const [x,y]=screen(bounds);const img=terrainImage(s);
+    if(img)ctx.drawImage(img,x,y,bounds[2]*s,bounds[3]*s);
     canvas.dataset.terrain='overview';
     if(s<.27 || !img)return;
     const mesh=liveTerrain(width,height,ratio,focus,s);
-    if(mesh){g.drawImage(mesh,0,0,width,height);canvas.dataset.terrain='mesh';return;}
+    if(mesh){ctx.drawImage(mesh,0,0,width,height);canvas.dataset.terrain='mesh';return;}
     canvas.dataset.terrain='chunks';
     const step=terrain.chunkSize,side=step*s,keep=new Set();
     for(const [i,j] of terrain.chunks){
       const [a,b]=screen([bounds[0]+i*step,bounds[1]+j*step]);if(!rectVisible([a,b,side,side]))continue;
       const file='mesh/'+i+'-'+j+'.webp';keep.add(file);
-      const image=load(file);if(image)g.drawImage(image,a,b,side+.15,side+.15);
+      const image=load(file);if(image)ctx.drawImage(image,a,b,side+.15,side+.15);
     }
     if(cache.size>160)for(const file of cache.keys())if(file.startsWith('mesh/')&&!keep.has(file))cache.delete(file);
   }
@@ -385,7 +545,8 @@ export function createMapView(canvas, atlas, nav, callbacks) {
   const contourCache=new Map();
   const pavilionBlue=['#365d73','#a5dcf2'];
   const contourStyles={
-    primary:[...pavilionBlue,6.8],
+    primary:[...pavilionBlue,5],
+    hover:['#693d37','#ffcf77',3],
     related:[...pavilionBlue,3.3],
     block:['#87653e','#ffe0a0',1.85]
   };
@@ -400,7 +561,7 @@ export function createMapView(canvas, atlas, nav, callbacks) {
       const pad=Math.ceil((radius+1)*scale)+2;
       ring=document.createElement('canvas');ring.width=width+2*pad;ring.height=height+2*pad;
       const mask=document.createElement('canvas');mask.width=ring.width;mask.height=ring.height;
-      const m=mask.getContext('2d'),rw=ring.width,rh=ring.height;
+      const m=mask.getContext('2d',{willReadFrequently:true}),rw=ring.width,rh=ring.height;
       m.drawImage(img,...source,pad,pad,width,height);
       const pixels=m.getImageData(0,0,rw,rh),rgba=pixels.data;
       const outside=new Uint8Array(rw*rh),queue=new Int32Array(rw*rh);
@@ -413,7 +574,7 @@ export function createMapView(canvas, atlas, nav, callbacks) {
         if(col)visit(p-1);if(col+1<rw)visit(p+1);
         if(p>=rw)visit(p-rw);if(p+rw<outside.length)visit(p+rw);
       }
-      const r=ring.getContext('2d');
+      const r=ring.getContext('2d',{willReadFrequently:true});
       for(const [colour,distance] of [[edge,radius+.85],[light,radius]]){
         m.globalCompositeOperation='source-in';m.fillStyle=colour;m.fillRect(0,0,rw,rh);
         for(let i=0;i<16;i++){
@@ -431,19 +592,34 @@ export function createMapView(canvas, atlas, nav, callbacks) {
   }
   function paintSprite(ctx,obj,box,cover,alpha,fetchDetail){
     const [x,y,w,h]=box,sp=sprites[obj.id];
-    const file='sprites/'+obj.id+'.webp';
-    const full=w>45&&(fetchDetail?load(file):cache.get(file));
+    const file=w>45&&'sprites/'+obj.id+'.webp';
+    const full=file&&(fetchDetail?load(file):cache.get(file));
     ctx.globalAlpha=alpha;
-    const role=obj.tag&&focusIds?.has(obj.id)&&(highlightedBlock?'block':selected?(obj.id===selected?'primary':'related'):null);
+    const role=obj.id===hover?'hover':obj.tag&&focusIds?.has(obj.id)&&(highlightedBlock?'block':selected?(obj.id===selected?'primary':'related'):null);
     if(role&&(full?.naturalWidth||cover))spriteContour(ctx,obj,box,full?.naturalWidth?full:cover,full?.naturalWidth?[]:sp.thumb,role);
     if(full?.naturalWidth)ctx.drawImage(full,x,y,w,h);
     else if(cover)ctx.drawImage(cover,...sp.thumb,x,y,w,h);
+    if(obj.streetLamp||(!obj.tag&&fetchDetail))life.lightFixture(ctx,obj,box,sp);
     ctx.globalAlpha=1;
   }
-  function drawObject(obj,cover,alpha=1){
-    const box=geometry(obj);if(!rectVisible(box))return;
+  function drawObject(obj,cover,alpha=1,box=geometry(obj)){
+    if(!rectVisible(box))return;
     if(!sprites[obj.id]){outline(box[0]+box[2]/2,box[1]+box[3]/2,6,'#713e2e',true);return;}
     paintSprite(g,obj,box,cover,alpha,true);
+  }
+
+  const scenery=panLayer();
+  function drawScenery(s,style,cover){
+    // At phone overview scale, keep buildings clear of the tiny scenery.
+    g.globalAlpha=style.detail;
+    scenery(g,screen,s,width,height,style.compact,style.key,(ctx,pad)=>{
+      for(const obj of style.compact?sorted:backdrop){
+        if(obj.tag||obj.streetLamp)continue;
+        const box=geometry(obj),[x,y,bw,bh]=box;
+        if(x+bw>=-pad&&y+bh>=-pad&&x<width+pad&&y<height+pad)paintSprite(ctx,obj,box,cover,veiled(obj),false);
+      }
+    });
+    g.globalAlpha=1;
   }
 
   // Paint the entire travel corridor once. The compositor can move this canvas even
@@ -461,7 +637,7 @@ export function createMapView(canvas, atlas, nav, callbacks) {
     left-=12;top-=12;right+=12;bottom+=12;
     const s=Math.min(Math.max(f.fromZoom,f.level)*fit*ratio,2560/(right-left),1920/(bottom-top));
     const art=document.createElement('canvas');
-    const w=art.width=Math.ceil((right-left)*s),h=art.height=Math.ceil((bottom-top)*s),ctx=art.getContext('2d');
+    const w=art.width=Math.ceil((right-left)*s),h=art.height=Math.ceil((bottom-top)*s),ctx=art.getContext('2d',{willReadFrequently:true});
     const map=([x,y])=>[(x-left)*s,(y-top)*s];
     const [tx,ty]=map(bounds);
     landscapeLayer(ctx,map,w,h,s);
@@ -475,27 +651,29 @@ export function createMapView(canvas, atlas, nav, callbacks) {
       }
     }
     landscapeLayer(ctx,map,w,h,s,true);
-    life.shadowsLayer(ctx,map,s,[(left+right)/2,(top+bottom)/2],w,h,1);
+    // The flight shows the scene as it will be on arrival, veil included.
+    const k=focusIds?1:0,style=spriteStyle(s,0,k);
+    life.lightGround(ctx,map,s,w,h,style);
+    life.shadowsLayer(ctx,map,s,[(left+right)/2,(top+bottom)/2],w,h,1,style);
     function stamp(obj,opacity){
       const sp=sprites[obj.id];if(!sp||opacity<=0)return;
-      const [x,y]=map(obj.pos),k=obj.scale*s*buildingScale(obj);
+      const [x,y]=map(obj.pos),k=s*obj.scale;
       const a=x-sp.anchor[0]*k,b=y-sp.anchor[1]*k,bw=sp.size[0]*k,bh=sp.size[1]*k;
       if(a>w||b>h||a+bw<0||b+bh<0)return;
       paintSprite(ctx,obj,[a,b,bw,bh],cover,opacity,false);
     }
     const decalAlpha=clamp((s-.1)/.12,0,1);
     focusGround(ctx,map,w,h,s);
-    // The flight shows the scene as it will be on arrival, veil included.
-    const k=focusIds?1:0;
     if(s>.1)for(const d of decals)stamp(d,decalAlpha*veiled(d,k));
     roads.draw(ctx,map,w,h,s,highlightedBlock,selected,traceTarget);
     const animals=s>.105?life.animals():[];let next=0;
     const walk=a=>{ctx.globalAlpha=animalVeil(a,k);paintAnimal(ctx,a,map,s);ctx.globalAlpha=1;};
     for(const obj of sorted){
       while(next<animals.length&&animals[next].depth<=obj.depth)walk(animals[next++]);
-      if(obj.id!==selected)stamp(obj,(obj.tag?1:clamp(.76+s,0,1))*veiled(obj,k));
+      if(obj.id!==selected)stamp(obj,style.opacity(obj));
     }
     while(next<animals.length)walk(animals[next++]);
+    life.lightAir(ctx,w,h);
     const clip=document.createElement('div');
     clip.setAttribute('aria-hidden','true');
     clip.style.cssText='position:absolute;inset:0;overflow:hidden;pointer-events:none';
@@ -535,7 +713,7 @@ export function createMapView(canvas, atlas, nav, callbacks) {
     let best=null;
     for(const dy of [-h-6,5,-h-33,32,-h-58,56,-h-82,82]){
       for(const dx of [-w/2,5,-w-5,25,-w-25]){
-        const x=clamp(ax+dx,rulerWidth()+4,width-w-4),y=clamp(ay+dy,3,height-h-rulerHeight-3);
+        const x=clamp(ax+dx,4,width-w-4),y=clamp(ay+dy,3,height-h-3);
         const overlap=labels.reduce((n,r)=>n+Math.max(0,Math.min(x+w+margin,r.x+r.w)-Math.max(x-margin,r.x))*Math.max(0,Math.min(y+h+margin,r.y+r.h)-Math.max(y-margin,r.y)),0);
         if(flight&&!overlap)return [x,y];
         const score=overlap*20+Math.hypot(x+w/2-ax,y+h/2-ay)+(y>=ay?13:0);
@@ -566,10 +744,11 @@ export function createMapView(canvas, atlas, nav, callbacks) {
     let normal=0;
     for(const {obj,role} of candidates){
       const id=obj.id,active=id===hover,chosen=id===selected,related=role==='route',inBlock=obj.block===blockId;
-      const important=active||chosen||role!=='category';
+      // At city scale cluster names share the label budget so the skyline stays visible.
+      const important=active||chosen||(role!=='category'&&role!=='cluster');
       if(!important&&normal>=budget)continue;
-      const [left,top,w,h]=geometry(obj,false),ax=left+w*.5,ay=top+Math.min(8,h*.09);
-      if(ax<rulerWidth()+3||ax>width-4||ay<5||ay>height-rulerHeight-3)continue;
+      const [left,top,w,h]=geometry(obj),ax=left+w*.5,ay=top+Math.min(8,h*.09);
+      if(ax<3||ax>width-4||ay<5||ay>height-3)continue;
       let text=tagText(obj.tag),badge=numbers.get(id);
       if(role==='high'||role==='low'){
         const side=role==='high'?local('最高','High'):local('最低','Low');
@@ -577,7 +756,8 @@ export function createMapView(canvas, atlas, nav, callbacks) {
       }
       if(related)badge=String(endpoints.get(id));
       if(role==='cluster')badge='×'+leaders.get(id).length;
-      const labelScale=chosen?selectionScale:1;
+      if(chosen||active)text+=' · '+annualText(obj.releases,yearPosition);
+      const labelScale=chosen?1.2:1;
       const fontSize=Math.round((near||important&&!compact?12:11)*labelScale);
       g.font='600 '+fontSize+'px system-ui,sans-serif';
       const prefix=badge?Math.max(19*labelScale,Math.ceil(g.measureText(badge).width)+6*labelScale):0;
@@ -588,107 +768,98 @@ export function createMapView(canvas, atlas, nav, callbacks) {
       if(stable&&(active||chosen))position=[old.x,old.y];
       else if(flight&&old?.w===bw&&old.text===text&&old.badge===badge){
         const x=old.x+ax-old.ax,y=old.y+ay-old.ay;
-        if(x>=rulerWidth()+4&&x+bw<=width-4&&y>=3&&y+bh<=height-rulerHeight-3&&
+        if(x>=4&&x+bw<=width-4&&y>=3&&y+bh<=height-3&&
            !labels.some(r=>x<r.x+r.w+margin&&x+bw+margin>r.x&&y<r.y+r.h+margin&&y+bh+margin>r.y))position=[x,y];
       }
       const [x,y]=position||placeLabel(ax,ay,bw,bh,margin);
       if(!important&&(labels.some(r=>x<r.x+r.w+margin&&x+bw+margin>r.x&&y<r.y+r.h+margin&&y+bh+margin>r.y)||
           Math.hypot(ax-x-bw/2,ay-y-bh/2)>(near?85:48)))continue;
       const focus=active||chosen||traceTarget===id;
-      const fill=chosen?'#603b30':active?'#ffebba':role==='low'?'#3e675d':role==='high'?'#895039':
+      const fill=chosen?'#533453':active?'#ffebba':role==='low'?'#3e675d':role==='high'?'#895039':
         related?'#fff8e4':inBlock?'#fff5d9':blockId?'rgba(248,246,227,.84)':'rgba(250,247,228,.95)';
       const dark=chosen||(!active&&(role==='low'||role==='high'));
       g.beginPath();g.moveTo(ax,ay);g.lineTo(clamp(ax,x,x+bw),clamp(ay,y,y+bh));
       g.strokeStyle=focus?'#865a32':'#78816a';g.lineWidth=focus?1.4:.8;g.stroke();
       g.beginPath();g.roundRect(x,y,bw,bh,3);g.fillStyle=fill;g.fill();g.stroke();
       if(badge){
-        g.fillStyle=focus?'#865a32':'#52664d';g.beginPath();g.roundRect(x+1,y+1,prefix-1,bh-2,2);g.fill();
+        g.fillStyle=focus?'#865a32':'#444064';g.beginPath();g.roundRect(x+1,y+1,prefix-1,bh-2,2);g.fill();
         g.fillStyle='#fff8e4';g.textAlign='center';g.fillText(badge,x+prefix/2,y+bh-4*labelScale);g.textAlign='left';
       }
-      g.fillStyle=dark?'#fff7df':'#304537';g.fillText(text,x+prefix+6*labelScale,y+bh-4*labelScale);
+      g.fillStyle=dark?'#fff7df':'#302944';g.fillText(text,x+prefix+6*labelScale,y+bh-4*labelScale);
       labels.push({item:obj,x,y,w:bw,h:bh,ax,ay,badge,text,relation:related});
       if(!important)normal++;
     }
   }
-  function animateHover(){
-    if(reportedHover!==hover){reportedHover=hover;callbacks.onHover(tagById.get(hover));}
-    if(hover&&!emphasis.has(hover))emphasis.set(hover,0);
-    let animating=false;
-    for(const [id,v] of emphasis){
-      const target=id===hover?1:0,next=motionPreference.matches?target:v+(target-v)*.29;
-      if(Math.abs(target-next)<.02){if(target)emphasis.set(id,1);else emphasis.delete(id);}
-      else{emphasis.set(id,next);animating=true;}
-    }
-    if(animating)request();
-  }
-  const rulerWidth=()=>width<550?45:52;
-  const rulerHeight=26;
-  const onRuler=([x,y])=>x<rulerWidth()||y>=height-rulerHeight;
+  // The scales live outside the canvas. Only camera changes move the ticks.
+  const xAxis=canvas.parentElement.querySelector('.atlas-axis-x');
+  const yAxis=canvas.parentElement.querySelector('.atlas-axis-y');
+  let lastAxes='';
   function axesLayer(){
-    const left=rulerWidth(),bottom=height-rulerHeight,scale=fit*zoom;
-    const step=(spacing,minPixels)=>[.1,.2,.5,1,2,5,10,20,25,50,100].find(n=>n*spacing>=minPixels)||100;
-    const ticks=(lo,hi,incr,paint)=>{
-      for(let i=Math.max(0,Math.ceil(lo/incr-1e-8));i<=Math.floor(hi/incr+1e-8);i++){
-        const v=Number((i*incr).toFixed(1));paint(v,v+'%');
+    const scale=fit*zoom,key=[width,height,...focus,scale].join('/');
+    if(key===lastAxes)return;
+    lastAxes=key;callbacks.onZoom(zoom);
+    function ticks(axis,side,zero,unit,limit,maxValue,spacing,pad){
+      const step=[.1,.2,.5,1,2,5,10,20,25,50,100].find(n=>n*unit>=spacing)||100;
+      const lo=Math.max(0,Math.ceil((pad-zero)/unit/step-1e-8));
+      const hi=Math.min(maxValue,(limit-pad-zero)/unit);
+      let n=0;
+      for(let i=lo;i*step<=hi+1e-8;i++){
+        const value=Number((i*step).toFixed(1));
+        const mark=axis.children[n++]||axis.appendChild(document.createElement('span'));
+        if(mark.textContent!==value+'%')mark.textContent=value+'%';
+        mark.style[side]=Math.round(zero+value*unit)+'px';
       }
-    };
-    const xUnit=axes.xStep*scale,yUnit=axes.yStep*scale;
-    const xZero=screen([-axes.xCenter*axes.xStep,0])[0],yZero=screen([0,axes.yCenter*axes.yStep])[1];
-    g.save();
-    g.fillStyle='#304e45';g.fillRect(0,0,left,height);g.fillRect(left,bottom,width-left,rulerHeight);
-    g.fillStyle='#c6c5a2';g.fillRect(left-1,0,1,bottom);g.fillRect(left,bottom,width-left,1);
-    g.font='600 '+(width<550?12:13)+'px system-ui,sans-serif';g.textBaseline='middle';
-    g.textAlign='center';
-    ticks((left+19-xZero)/xUnit,Math.min(40,(width-19-xZero)/xUnit),step(xUnit,width<550?55:72),(v,text)=>{
-      const x=Math.round(xZero+v*xUnit);
-      g.fillStyle='#d8c58b';g.fillRect(x,bottom+1,2,5);
-      g.fillStyle='#fff9e5';g.fillText(text,x,bottom+16);
-    });
-    g.textAlign='right';
-    ticks((yZero-bottom+12)/yUnit,Math.min(100,(yZero-11)/yUnit),step(yUnit,width<550?40:46),(v,text)=>{
-      const y=Math.round(yZero-v*yUnit);
-      g.fillStyle='#d8c58b';g.fillRect(left-6,y,5,2);
-      g.fillStyle='#fff9e5';g.fillText(text,left-9,y);
-    });
-    g.restore();
+      while(axis.childElementCount>n)axis.lastChild.remove();
+    }
+    ticks(xAxis,'left',screen([-axes.xCenter*axes.xStep,0])[0],axes.xStep*scale,width,40,width<550?54:68,15);
+    ticks(yAxis,'bottom',height-screen([0,axes.yCenter*axes.yStep])[1],axes.yStep*scale,height,100,width<550?36:44,9);
   }
   function draw(now){
     frame=0;if(!active)return;
+    // Step down only after sustained expensive frames, not on a single
+    // image decode. Apply the new backing size immediately before repaint.
+    const began=performance.now();
+    applyYear();
+    if(!lowPower&&slowFrames>=8&&width<600&&!flight&&!pinch){
+      lowPower=true;size();
+    }
     const cover=load('overview.webp');
     // Present the selected scene at the current pose before building the travel canvas.
     if(selectionNeedsPaint && flight && flight.start===null){
       request();
     }else{
       if(flight && flight.start===null && cover){
-        const terrainImage=load('terrain.webp');
-        if(terrainImage)prepareTravel(flight,cover,terrainImage);
+        const ground=terrainImage(Math.max(flight.fromZoom,flight.level)*fit);
+        if(ground)prepareTravel(flight,cover,ground);
       }
       advanceCamera(now);
     }
     selectionNeedsPaint=false;painted=true;
     const veiling=easeVeil();
     g.setTransform(ratio,0,0,ratio,0,0);g.clearRect(0,0,width,height);
-    animateHover();
+    if(reportedHover!==hover){reportedHover=hover;callbacks.onHover(tagById.get(hover));}
     const s=fit*zoom,travel=Boolean(flight?.clip);
-    life.view(width,height,ratio,focus,s,zoom,Boolean(travel));
+    const focusing=Boolean(focusIds);
+    const clusterFade=focusing?0:clamp((2.1-zoom)/.6,0,1);
+    const style=spriteStyle(s,clusterFade);
+    life.view(width,height,ratio,focus,s,zoom,now);
     if(!travel){
       terrainLayer(s);landscapeLayer(g,screen,width,height,s,true);
-      life.shadowsLayer(g,screen,s,focus,width,height,ratio);
+      life.lightGround(g,screen,s,width,height,style);
+      if(cover)life.shadowsLayer(g,screen,s,focus,width,height,ratio,style);
     }
-    const focusing=Boolean(focusIds);
     // Pointing at a block outlines it only while nothing is open; an open block is outlined above the veil.
     if(pointedBlock&&!focusing){
       const path=blockPath(blockById.get(pointedBlock));
       g.fillStyle='rgba(255,225,153,.12)';g.fill(path);
       g.strokeStyle='#775b35';g.lineWidth=2.5;g.stroke(path);
     }
-    const detailAlpha=clamp(.76+s,0,1),decalAlpha=clamp((s-.1)/.12,0,1);
+    const decalAlpha=clamp((s-.1)/.12,0,1);
     if(!travel)focusGround(g,screen,width,height,s);
     if(!travel&&s>.1)for(const d of decals)drawObject(d,cover,decalAlpha*veiled(d));
     if(!travel)roads.draw(g,screen,width,height,s,highlightedBlock||pointedBlock,selected,traceTarget);
     const previous=new Map(labels.map(sign=>[sign.item.id,sign]));
     visible=[];labels=[];
-    const clusterFade=focusing?0:clamp((2.1-zoom)/.6,0,1);
     // With a group open, its members stay solid; only the pavilion under the pointer clears what stands in front of it.
     const chosen=feature.get(selected),highlight=feature.get(hover)||chosen,chosenBox=highlight && geometry(highlight);
     const animals=!travel&&s>.105?life.animals().filter(a=>{const [x,y]=screen(a.pos);return x>=-24&&x<=width+24&&y>=-24&&y<=height+24;}):[];
@@ -698,20 +869,24 @@ export function createMapView(canvas, atlas, nav, callbacks) {
         const a=animals[animalIndex++];g.globalAlpha=animalVeil(a);paintAnimal(g,a,screen,s);g.globalAlpha=1;
       }
     }
-    for(const obj of travel?buildingsByDepth:sorted){
+    // Close views interleave moving animals with individual props.
+    const cached=!travel&&cover&&s<=.105&&!veiling;
+    if(cached)drawScenery(s,style,cover);
+    const scene=travel?buildingsByDepth:cached?(style.compact?compactScene:foreground):sorted;
+    for(const obj of scene){
       animalsUntil(obj.depth);
-      if(!obj.tag&&!detailAlpha)continue;
-      const clustered=grouped.has(obj.id)&&!leaders.has(obj.id);
-      if(clustered && clusterFade===1)continue;
+      const inCluster=clusterFade>0&&obj.tag&&clustered(obj);
+      if(inCluster&&clusterFade===1)continue;
       const box=geometry(obj);if(!rectVisible(box))continue;
       const occluding=chosenBox && obj!==highlight && obj.depth>highlight.depth &&
         box[0]<chosenBox[0]+chosenBox[2]&&box[0]+box[2]>chosenBox[0]&&box[1]<chosenBox[1]+chosenBox[3]&&box[1]+box[3]>chosenBox[1];
-      const objectAlpha = (obj.tag ? (clustered ? 1-clusterFade : 1) : detailAlpha) * (occluding ? .48 : 1) * veiled(obj);
-      if(!travel&&obj!==chosen)drawObject(obj,cover,objectAlpha);
-      if(obj.tag&&(!clustered||clusterFade<.5))visible.push({obj,box});
+      const objectAlpha=style.opacity(obj)*(occluding ? .48 : 1);
+      if(!travel&&obj!==chosen)drawObject(obj,cover,objectAlpha,box);
+      if(obj.tag&&(!inCluster||clusterFade<.5))visible.push({obj,box});
     }
     animalsUntil(Infinity);
     if(!travel&&s>.105)steam(visible);
+    if(!travel)life.lightAir(g,width,height);
     // Paint the primary pavilion in screen space on every frame, including camera travel.
     if(chosen)drawObject(chosen,cover);
     links();
@@ -720,7 +895,10 @@ export function createMapView(canvas, atlas, nav, callbacks) {
       outline(a,b,Math.max(8,78*s),'#ce792d');
     }
     categoryLabels(s,focusing?highlightedBlock:pointedBlock,clusterFade,previous);
-    axesLayer();callbacks.onZoom(zoom);
+    axesLayer();
+    if(!lowPower&&width<600&&ratio>1.4&&!pendingBase.size&&!flight){
+      slowFrames=clamp(slowFrames+(performance.now()-began>27?1:-1),0,8);
+    }
     if(veiling)request();
   }
   // Steam from the chimneys: a third of the pavilions breathe a slow plume that rises, swells and leans with the wind.
@@ -812,7 +990,7 @@ export function createMapView(canvas, atlas, nav, callbacks) {
   // reads the pavilion reported by onPoint, so the capture phase settles the pending hover before it runs.
   canvas.addEventListener('pointerdown',e=>{
     if(!active||e.button!==0||e.pointerType==='touch'||flight)return;
-    const point=fromEvent(e);if(!onRuler(point))applyTag(aimAt(point));settleHover();
+    const point=fromEvent(e);applyTag(aimAt(point));settleHover();
   },{capture:true});
   canvas.addEventListener('pointerdown',e=>{
     if(!active||e.button!==0)return;
@@ -825,11 +1003,6 @@ export function createMapView(canvas, atlas, nav, callbacks) {
     if(!active)return;const point=fromEvent(e);
     if(!contacts.has(e.pointerId)){
       if(e.pointerType==='touch'||flight)return;
-      if(onRuler(point)){
-        settleHover();pointBlock(null,true);hoveredSign=null;if(hover){hover=null;request();}
-        if(pointedTag){pointedTag=null;callbacks.onPoint?.(null);}
-        canvas.style.cursor='grab';return;
-      }
       const sign=topLabel(point);hoveredSign=sign?.text?sign:null;
       const aim=aimAt(point);canvas.style.cursor=aim.cursor;intend(point,aim);return;
     }
@@ -846,7 +1019,7 @@ export function createMapView(canvas, atlas, nav, callbacks) {
   const release=e=>{
     if(!contacts.has(e.pointerId))return;
     const point=fromEvent(e);
-    if(!moved && contacts.size===1 && e.type==='pointerup'&&!onRuler(point)){
+    if(!moved && contacts.size===1 && e.type==='pointerup'){
       const id=hit(point),touch=e.pointerType==='touch';
       const connections=roads.linkHits(point,touch),lanes=roads.walkHits(point,touch);
       callbacks.onChoices([]);
@@ -874,7 +1047,8 @@ export function createMapView(canvas, atlas, nav, callbacks) {
     if(pan){e.preventDefault();interruptCamera();framing=null;focus=focus.map((v,i)=>v+pan[i]*100/(fit*zoom));constrain();request();}
     if(['+','=','-','Home'].includes(e.key)){e.preventDefault();if(e.key==='Home')reset();else magnify(e.key==='-' ? .75 : 1.35);}
   });
-  return {start(){active=true;painted=false;size();life.start();request();},stop(){active=false;settleHover();cancelFlight();painted=false;life.stop();pointBlock(null);contacts.clear();pinch=null;start=null;hover=null;},request,reset,opening,locate,magnify,
+  return {start(){active=true;painted=false;nextGround=0;size();life.start();request();},stop(){active=false;settleHover();cancelFlight();painted=false;life.stop();pointBlock(null);contacts.clear();pinch=null;start=null;hover=null;},request,reset,opening,locate,magnify,
+    setYear,travelling:()=>Boolean(flight),loading:()=>pendingBase.size>0,
     select(id){
       interruptCamera();framing=null;hoveredSign=null;pointBlock(null);selected=tagById.has(id)?id:null;highlightedBlock=null;hover=null;traceTarget=null;showRouteNames=false;
       // An open pavilion keeps itself and the tags it shares games with; everything else goes under the veil.

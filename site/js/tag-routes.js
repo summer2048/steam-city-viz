@@ -75,7 +75,30 @@ export function streetNetwork(nav){
       return {id,count,streetStart,streetEnd,points:[...start.slice(0,-1),...street,...end.slice(0,-1).reverse()]};
     });
   }
-  return {walks,routes};
+  // Use the fixed pavilion entrances as a measure of street activity.
+  // Nearby entrances count more. Keep posts in the same places every year.
+  const doors=Object.entries(nav.entrances).map(([id,e])=>({id,x:e.walk[0][0],y:e.walk[0][1]}));
+  const lamps=[];
+  nav.roads.forEach(([u,v,z],i)=>{
+    const edge=neighbours[i].indexOf(-1);
+    if(edge<0||neighbours[i][(edge+1)%4]<0||neighbours[i][(edge+3)%4]<0)return;
+    let activity=0,nearest=18**2,door;
+    for(const entry of doors){
+      const distance2=(entry.x-u)**2+(entry.y-v)**2;
+      if(distance2>=18**2)continue;
+      activity+=1-distance2/18**2;
+      if(distance2<nearest){nearest=distance2;door=entry.id;}
+    }
+    if(activity<.9)return;
+    const spacing=activity>=7?4:activity>=3?6:11;
+    if((u+v)%spacing!==0)return;
+    // Follow the painted bends and the deck elevation on bridges.
+    const [du,dv]=directions[edge],centre=mapGround([u,v,z]),curb=mapGround([u+.37*du,v+.37*dv,z]);
+    const [x,y]=roadPoints[i],px=x+curb[0]-centre[0],py=y+curb[1]-centre[1];
+    if(lamps.some(({pos})=>(px-pos[0])**2+4*(py-pos[1])**2<260**2))return;
+    lamps.push({pos:[px,py],depth:py+z,door,spacing});
+  });
+  return {walks,routes,lamps};
 }
 
 const mix=(p,q,t)=>[p[0]+(q[0]-p[0])*t,p[1]+(q[1]-p[1])*t];
@@ -166,6 +189,6 @@ export function routePainter(nav,tags){
     }
     found.sort((a,b)=>a[0]-b[0]);return found.filter(v=>v[0]<=found[0][0]+1.7).map(v=>v[1]);
   }
-  return {draw,select,active:()=>active,linkHits:(p,t)=>hit(links,p,t),walkHits:(p,t)=>hit(walks,p,t)};
+  return {draw,select,lamps:net.lamps,active:()=>active,linkHits:(p,t)=>hit(links,p,t),walkHits:(p,t)=>hit(walks,p,t)};
 }
 
