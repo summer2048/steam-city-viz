@@ -3,9 +3,12 @@
 // are the Galaxy's; the city keeps its own map (the Game Tag Atlas) as the third mode, "Stroll", and its own paper look.
 import GameDB from './gamedb.js';
 import { lang } from './draw.js';
+import { ringChart } from './studio-ring.js?v=10';
+import { chartName, chartHelp, enablePlotKeys } from './chart-ui.js?v=2';
 
 const BASE = 'data/studio/';
 const tx = (zh, en) => lang === 'zh' ? zh : en;
+const chart = id => chartName(id, tx);
 const FREE = () => tx('免费', 'Free');
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const fmt = v => v.toLocaleString('en-US');
@@ -150,18 +153,15 @@ export function createStudio(host) {
         <div class="st-smw"><span class="st-seg-l" id="stSML"></span><div class="st-seg" id="stSM" role="group"></div></div></header>
       <div class="st-wrap"><nav class="st-steps" id="stSteps"></nav><div id="stBody"></div></div>`;
     document.body.appendChild(root);
-    $('stSM').onclick = e => { const b = e.target.closest('button[data-k]'); if (b) { S.sm = b.dataset.k; render(); } };
+    $('stSM').onclick = e => { const b = e.target.closest('button[data-k]'); if (b) { S.sm = b.dataset.k; render(); root.querySelector(`[data-k="${S.sm}"]`).focus({ preventScroll: true }); } };
     $('stSteps').onclick = e => {
       const b = e.target.closest('button[data-v]');
       if (!b || b.disabled) return;
       const step = b.dataset.v;
-      S.view = step === 'plan' ? 'plan' : 'lane';
+      S.view = step === 'plan' || step === 'start' ? step : 'lane';
       render(step);
-      if (step === 'compare') showSection('stCompare');
-      else {
-        root.scrollTop = 0;
-        if (step === 'lane') $('stQ').focus({ preventScroll: true });
-      }
+      root.scrollTop = 0;
+      if (step !== 'plan') $('stQ')?.focus({ preventScroll: true });
     };
     root.addEventListener('scroll', hideTip, { passive: true });
     root.addEventListener('error', e => { if (e.target.tagName === 'IMG') e.target.remove(); }, true);   // the name underneath shows instead
@@ -183,7 +183,7 @@ export function createStudio(host) {
     $('stTitle').textContent = S.mode === 'player' ? tx('找游戏玩', 'Find a game') : tx('做一款游戏', 'Plan a game');
     $('stSML').textContent = tx('成功 =', 'Success =');
     $('stSM').setAttribute('aria-label', tx('成功的定义', 'What counts as success'));
-    $('stSM').innerHTML = ST_SM().map(m => `<button type="button" data-k="${m.k}" title="${esc(m.s)}" class="${m.k === S.sm ? 'on' : ''}">${m.t}</button>`).join('');
+    $('stSM').innerHTML = ST_SM().map(m => `<button type="button" data-k="${m.k}" aria-pressed="${m.k === S.sm}" title="${esc(m.s)}" class="${m.k === S.sm ? 'on' : ''}">${m.t}</button>`).join('');
     root.setAttribute('aria-label', $('stTitle').textContent);
   }
   function open(opts = {}) {
@@ -194,7 +194,7 @@ export function createStudio(host) {
       const ps = opts.plans.split('-').map((c, i) => ({ name: 'ABC'[i], price: Math.min(+c[1], PRICE_T().length - 1), lt: Math.min(+c[2], LANG_T().length - 1) }));
       S.plans = ps; S.active = Math.min(Math.max(0, +opts.active || 0), ps.length - 1);
     }
-    if (opts.view === 'player') S.mode = 'player'; else if (opts.view) { S.view = opts.view === 'plan' ? 'plan' : 'lane'; S.mode = 'dev'; }
+    if (opts.view === 'player') S.mode = 'player'; else if (opts.view) { S.view = opts.view === 'plan' || opts.view === 'start' ? opts.view : 'lane'; S.mode = 'dev'; }
     S.sm = opts.sm && DEFS[opts.sm] ? opts.sm : S.sm || 'r'; S.open = true;
     if (!root.contains(document.activeElement)) opener = document.activeElement;
     document.body.classList.add('studio-open'); hideTip(); header(); syncMode(); host.onStudio?.(true);
@@ -254,8 +254,9 @@ export function createStudio(host) {
   }
   const DIM_KEYS = { t: 'tags', p: 'price', r: 'rating', g: 'gems', l: 'liked' };   // one letter per preference switch in share links
   const dimCode = () => Object.entries(DIM_KEYS).filter(([, k]) => S.dims[k]).map(([c]) => c).join('') || '-';
+  let previewing = false;
   function syncHash() {
-    if (!S.open || !DB) return;
+    if (!S.open || !DB || previewing) return;
     history.replaceState(null, '', location.pathname + location.search + (S.mode === 'player'
       ? `#map/studio/player/${S.seeds.map(r => DB.col.appid[r]).join('+')}/${S.sm}/${S.ptags.map(encodeURIComponent).join('+')}/${dimCode()}`
       : `#map/studio/${S.view}/${S.combo.map(encodeURIComponent).join('+')}/${S.sm}/${S.plans.map(p => p.name + p.price + p.lt).join('-')}/${S.active}`));
@@ -273,15 +274,16 @@ export function createStudio(host) {
     if (S.notice && S.notice.key !== S.combo.join('|')) S.notice = null;   // the link-repair notice only describes the combo it repaired
     syncMode(); header();
     const steps = [
-      ['lane', tx('选标签', 'Choose tags')],
-      ['compare', tx('加标签看变化', 'Test another tag')],
+      ['start', tx('挑起始标签', 'Pick a starting tag')],
+      ['lane', tx('加标签看变化', 'Test another tag')],
       ['plan', tx('比较价格和语言', 'Compare plans')]
     ];
-    const current = activeStep || (S.view === 'plan' ? 'plan' : S.combo.length > 1 ? 'compare' : 'lane');
+    if (S.mode === 'dev' && S.view !== 'start' && !S.combo.length) S.view = 'start';   // with no tag there is no lane yet
+    const current = activeStep || S.view;
     $('stSteps').innerHTML = steps.map(([v, t], i) => `<button type="button" data-v="${v}" ${current === v ? 'class="on" aria-current="step"' : ''} ${i && !S.combo.length ? 'disabled' : ''}><i>${i + 1}</i>${t}</button>`).join('');
     syncHash();
     $('stSteps').style.display = S.mode === 'player' ? 'none' : '';
-    if (S.mode === 'player') renderPlayer(); else if (S.view === 'plan') renderPlan(); else renderLane();
+    if (S.mode === 'player') renderPlayer(); else if (S.view === 'plan') renderPlan(); else if (S.view === 'start') renderStart(); else renderLane();
     markSide();
   }
 
@@ -307,39 +309,33 @@ export function createStudio(host) {
   }
   const moveTip = (o, P) => tx(`合起来 2018–24 年 ${fmt(o.n)} 款，${fmt(o.O)} 款成功；成功率是大盘的 ${times(o.ratio)}（${S.combo.length ? `当前组合 ${times(P)}` : '大盘 = 1×'}）`,
     `${fmt(o.n)} games together in 2018–24, ${fmt(o.O)} succeeded; success ${times(o.ratio)} the market (${S.combo.length ? `this combo: ${times(P)}` : 'market = 1×'})`);
-  const moveKey = () => `<small class="st-try-key">${S.combo.length ? tx('↑↓ 加上后成功率的变化（按年份校正）', '↑↓ change in success if added (year-adjusted)') : tx('↑↓ 相对大盘的成功率（按年份校正）', '↑↓ success vs the market (year-adjusted)')}</small>`;
   const THIN_TIP = () => tx('和当前组合合起来数据不足：2018–24 年不到 40 款，或成功不到 5 款', 'Too little data with the current combo: under 40 games in 2018–24, or under 5 that succeeded');
   // the tags a liked game offers to the combo: its eight most prominent, less those already in
   const offered = r => DB.game(r).tags.slice(0, 8).filter(t => !S.combo.includes(t));
+  // A liked game chosen as the benchmark offers its tags, tinted like Try adding; the game itself needs no write-up here
   function benchCard(r) {
-    const g = DB.game(r), lane = S.combo.length ? DB.withTags(S.combo) : null, k = def();
-    const inLane = !!lane && Array.prototype.includes.call(lane, r), miss = S.combo.filter(t => !g.tags.includes(t));
-    let rank = '';
-    if (inLane) { const peers = Array.prototype.filter.call(lane, x => DB.col.year[x] === g.y), above = peers.filter(x => DB.col.reviews[x] > g.rv).length, tie = peers.filter(x => DB.col.reviews[x] === g.rv).length > 1, k1 = above + 1;
-      rank = tx(`，评价数在同年同赛道 ${fmt(peers.length)} 款里排第 ${fmt(k1)}${tie ? '（并列）' : ''}`, `, #${fmt(k1)}${tie ? ' (tied)' : ''} by reviews of the ${fmt(peers.length)} same-year games in this lane`); }
-    const ok = g[k] ? tx('达到当前成功标准', 'meets the current success bar') : tx('未达到当前成功标准', 'below the current success bar');
-    return `<div class="st-bench"><b>${esc(g.n)}</b> · ${g.y} · ${fmt(g.rv)} ${tx('条评价', 'reviews')}${rank} · ${pc(g.p, 0)} ${tx('好评', 'positive')} · ${g.c ? money(g.c) : FREE()} · ${g.nl} ${tx('种语言', 'languages')} · ${ok}${tx('。', '.')}
-      ${!S.combo.length ? tx('先选一条赛道，才能和同赛道游戏比较；也可以直接点下面它的标签。', 'Pick a lane to compare it with games in that lane, or start from one of its tags below.') : inLane ? '' : tx(`它不在当前赛道（缺少 ${miss.map(esc).join('、')}）。`, `It is not in this lane (missing ${miss.map(esc).join(', ')}).`)}
-      <span class="st-btags">${tx('它的标签：', 'Its tags:')} ${g.tags.slice(0, 8).map(t => S.combo.includes(t)   // chosen looks like the chosen game above: dark, with a ✓; a click takes it out
-        ? `<button type="button" class="on" data-rm="${esc(t)}" aria-pressed="true" title="${tx('已在组合里，点击移除', 'In the combo; click to remove it')}">✓ ${esc(t)}</button>`
-        : !roomFor(t) ? `<button type="button" class="thin" data-add="${esc(t)}" aria-pressed="false" title="${THIN_TIP()}">+ ${esc(t)}</button>`
+    const g = DB.game(r);
+    return `<div class="st-bench"><span class="st-btags">${g.tags.slice(0, 8).map(t => S.combo.includes(t)   // chosen: dark, with a ✓; a click takes it out
+        ? `<button type="button" class="on" data-rm="${esc(t)}" aria-pressed="true" title="${tx('已在组合里，点击移除', 'In the combo; click to remove it')}">✓ ${esc(tagLabel(t))}</button>`
+        : !roomFor(t) ? `<button type="button" class="thin" data-add="${esc(t)}" aria-pressed="false" title="${THIN_TIP()}">+ ${esc(tagLabel(t))}</button>`
         : (() => { const o = withOne(t), [cls, mark] = moveMark(o.ratio, room().base);   // the same tint as Try adding
-            return `<button type="button"${cls ? ` class="${cls}"` : ''} data-add="${esc(t)}" aria-pressed="false" title="${tx('加入组合', 'Add to the combo')} · ${moveTip(o, room().base)}">+ ${esc(t)}${mark ? `<small>${mark}</small>` : ''}</button>`; })()).join(' ')}${offered(r).some(roomFor) ? ' ' + moveKey() : ''}</span>
-      ${offered(r).some(t => !roomFor(t)) ? `<small class="st-thin-note">${tx('灰色：加上它数据不足（2018–24 年不到 40 款或成功不到 5 款），结论不可靠；仍可点击加入。', 'Grey: too little data with it (under 40 games in 2018–24, or under 5 successes) to judge; you can still add it.')}</small>` : ''}</div>`;
+            return `<button type="button"${cls ? ` class="${cls}"` : ''} data-add="${esc(t)}" aria-pressed="false" title="${tx('加入组合', 'Add to the combo')} · ${moveTip(o, room().base)}">+ ${esc(tagLabel(t))}${mark ? `<small>${mark}</small>` : ''}</button>`; })()).join(' ')}</span></div>`;
   }
+
   // the liked games, one of which can be the benchmark; liked tags come in as cards, from ♥ Liked (comboBar)
   function watchedLanes() {
     const gs = watch.get().games.map(rowOfAppid).filter(r => r != null);
     if (S.bench != null && !gs.includes(S.bench)) S.bench = null;
     // a game is greyed when every tag it offers would leave the combo too thin to judge (one with nothing to offer is not)
     const spent = r => { const ts = offered(r); return ts.length > 0 && ts.every(t => !roomFor(t)); };
-    return gs.length ? `<div class="st-presets st-watch">${tx('我感兴趣的游戏（对标）：', 'Games you liked (benchmarks):')} ${gs.map(r => { const thin = spent(r);
+    return gs.length ? `<div class="st-presets st-watch">${tx('喜欢的游戏：', 'Liked games:')} ${gs.map(r => { const thin = spent(r);
       return `<button type="button" data-bench="${r}" class="${S.bench === r ? 'on' : ''}${thin ? ' thin' : ''}" aria-pressed="${S.bench === r}"${thin ? ` title="${tx('它的标签加进当前组合，数据都不足', 'None of its tags leaves enough data when added to the current combo')}"` : ''}>${S.bench === r ? '✓ ' : ''}${esc(DB.name(r))}</button>`; }).join('')}</div>${S.bench != null ? benchCard(S.bench) : ''}` : '';
   }
   // A tag as a card, the same in both step 1s: its building, name, game count and family. The × takes it out
   // (rm names the attribute the step listens for), and with a mouse the card drags to ♥ Liked to keep it.
-  function tagSeed(t, rm) {
+  function tagSeed(t, rm, big) {   // big: Plan's current tags, just the building and the name
     const f = famOf(t), icon = host.tagIcon?.(t);
+    if (big) return `<div class="st-seed st-tagc st-curtag"${canDrag.matches ? ` draggable="true" data-drag-like="${esc('tags:' + t)}" title="${tx('可拖到左侧「♥ 我喜欢的」收藏', 'Drag to ♥ Liked to keep it')}"` : ''}><span class="st-tpic" style="--fc:${famColor(f)}">${icon ? `<img src="${icon}" alt="" draggable="false">` : ''}</span><b>${esc(tagLabel(t))}</b><button type="button" ${rm}="${esc(t)}" aria-label="${tx('移除', 'Remove')} ${esc(tagLabel(t))}">×</button></div>`;
     return `<div class="st-seed st-tagc"${canDrag.matches ? ` draggable="true" data-drag-like="${esc('tags:' + t)}" title="${tx('可拖到左侧「♥ 我喜欢的」收藏', 'Drag to ♥ Liked to keep it')}"` : ''}><span class="st-tpic" style="--fc:${famColor(f)}">${icon ? `<img src="${icon}" alt="" draggable="false">` : ''}</span><div><b>${esc(tagLabel(t))}</b><span>${fmt(tagCount(t))} ${tx('款', 'games')} · ${esc(famName(f))}</span></div><button type="button" ${rm}="${esc(t)}" aria-label="${tx('移除', 'Remove')} ${esc(tagLabel(t))}">×</button></div>`;
   }
   let tagN = null;
@@ -353,24 +349,46 @@ export function createStudio(host) {
     const ts = L.comp.filter(enough).sort((a, b) => rank(b) - rank(a)).slice(0, 6), P = L.all.ratio;
     return `<div class="st-presets">${tx('试试加上：', 'Try adding:')} ${ts.length ? ts.map(c => { const [cls, mark] = moveMark(c.ratio, P);
       return `<button type="button" class="st-try ${cls}" data-add="${esc(c.tag)}" title="${moveTip(c, P)}">+ ${esc(tagLabel(c.tag))}${mark ? `<small>${mark}</small>` : ''}</button>`; }).join('')
-      + moveKey()
       : `<span>${tx('再加任何一个标签，数据都不够判断。', 'Any one more tag leaves too little data to judge.')}</span>`}</div>`;
+  }
+  function currentTags(extra = '') {
+    return `<div class="st-card st-in st-lanein st-curcard" id="stIn" data-drop="${tx('松手：标签加入组合，游戏作为对标', 'Drop: a tag joins the combo, a game becomes the benchmark')}">
+        <h4 class="st-curhd">${tx('当前组合', 'Current tags')}${S.view === 'plan' ? `<button type="button" class="st-link" data-go="lane">${tx('修改', 'Change')}</button>` : ''}</h4>
+        <div class="st-seeds st-curtags">${S.combo.map(t => tagSeed(t, 'data-rm', true)).join('<span class="st-curplus" aria-hidden="true">+</span>')
+          || `<p class="st-slot">${tx('在右边的机会环上挑一个标签，或在下面搜索。', 'Pick a tag on the ring, or search below.')}</p>`}</div>${extra}</div>`;
+  }
+  function removeTag(button) {
+    const i = S.combo.indexOf(button.dataset.rm);
+    if (i === -1) return;
+    S.combo.splice(i, 1);
+    render();
+    const buttons = root.querySelectorAll('#stIn [data-rm]');
+    (buttons[Math.min(i, buttons.length - 1)] || $('stQ'))?.focus();
   }
   // Step 1 of Plan takes cards like Find's step 1: tags dropped (or clicked) in ♥ Liked join the combo, a game becomes
   // the benchmark. There are too many tags to lay them all out, so the search box stays.
-  function comboBar(L) {
-    return `<div class="st-card st-in st-lanein" id="stIn" data-drop="${tx('松手：标签加入组合，游戏作为对标', 'Drop: a tag joins the combo, a game becomes the benchmark')}">
-      <div class="st-combo">
-        <div class="st-entry">
-          <div class="st-search"><input id="stQ" autocomplete="off" placeholder="${S.combo.length ? tx('搜索并添加标签…', 'Search for another tag…') : tx('搜索一个标签，例如农场模拟', 'Search for a tag, e.g. Farming Sim')}" aria-label="${tx('搜索标签', 'Search a tag')}"><div class="st-sugg" id="stSugg" role="listbox"></div></div>
-          <p class="st-drop-hint">${tx('也可以在「我喜欢的」里点标签加入组合，点游戏作为对标。', 'In ♥ Liked, click a tag to add it or a game to use as a benchmark.')}</p>
-        </div>
-        <div><h4 class="st-sub">${tx('当前组合', 'Current tags')}<small>${S.combo.length > 1 ? tx('须同时具备', 'games must have all tags') : ''}</small></h4>
-          <div class="st-seeds">${S.combo.map(t => tagSeed(t, 'data-rm')).join('') || `<p class="st-slot">${tx('搜索或从下方选一个标签。', 'Search or choose a tag below.')}</p>`}</div>
-        </div>
-      </div>
-      ${tryRow(L)}${watchedLanes()}</div>`;
+  // Plan's left column, two cards. On top, what is chosen and how it is doing: the tags as large tiles, the lane's
+  // verdicts and its figures (perf, from renderLane). Below, the ways to change it: the search, Try adding and the
+  // liked games. Liked cards dropped on the column join the combo.
+  // On step 1 (the ring's page) the search finds a tag on the ring instead of adding it, and Try adding and the liked
+  // games, which judge a tag inside the combo, stay on step 2.
+  function comboBar(L, perf = '') {
+    const start = S.view === 'start';
+    const tips = start
+      ? chartHelp(tx('搜索会在环上标出标签。', 'Search to highlight a tag on the ring.'),
+          tx('从旁边的卡片选择首个标签，也可以从「我喜欢的」添加。', 'Pick your first tag from its card or from ♥ Liked.'))
+      : chartHelp(S.combo.length
+          ? tx('↑↓ 表示加标签后成功率的变化。', 'Arrows show how adding a tag changes success.')
+          : tx('↑↓ 表示成功率相对大盘的高低。', 'Arrows compare success with the market.'),
+          `<p>${tx('按发行年份校正。浅蓝表示升高，浅杏表示降低，≈ 表示变化不到 5%。灰色标签仍可选，但样本不足（2018–24 年少于 40 款或成功不到 5 款）。', 'Rates are year-adjusted. Blue means higher, peach lower and ≈ within 5%. Grey tags are selectable but have fewer than 40 games in 2018–24 or fewer than 5 successes.')}</p>
+          <p>${tx('也可以从「我喜欢的」添加标签，或点游戏查看它的标签。', 'In ♥ Liked, select a tag to add it or a game to see its tags.')}</p>`);
+    return `${currentTags(perf)}
+      <div class="st-card st-lanefind" id="stFind">
+        <div class="st-search"><input id="stQ" autocomplete="off" placeholder="${start ? tx('在环上找一个标签，例如农场模拟', 'Find a tag on the ring, e.g. Farming Sim') : tx('搜索并添加标签…', 'Search for another tag…')}" aria-label="${start ? tx('在环上找标签', 'Find a tag on the ring') : tx('搜索标签', 'Search a tag')}"><div class="st-sugg" id="stSugg" role="listbox"></div></div>
+        ${tips}
+        ${start ? '' : tryRow(L) + watchedLanes()}</div>`;
   }
+
   // Two separate judgements, so performance and crowding never contradict each other or the chart.
   const CROWDED = .01;   // >= 1% of a year's new releases (about 125+ games in 2024); the same split as the lane map
   function verdictOf(L) {
@@ -428,9 +446,124 @@ export function createStudio(host) {
       ? tx(` 按“评价 ≥ 500”判断时是「${OCEAN[m.cls]()}」。`, ` Judged by 500+ reviews it is “${OCEAN[m.cls]()}”.`) : '';
     return [` <span class="st-verdict ${kind}"><i></i>${OCEAN[o.cls]()}</span>`, `<p class="st-ocwhy"><b>${OCEAN[o.cls]()}${tx('：', ': ')}</b>${oceanWhy(o, def())}${diff}</p>`];
   }
+  // ---------- the opportunity ring (studio-ring.js): every tag on the map, release rank against success rank ----------
+  // Ranks among the map's tags: new games in 2022–24 (the window the ocean call uses) and the year-adjusted success rate
+  // for the chosen success bar, which for 500 reviews is the rate the map shows. Colour comes from the ocean call itself.
+  let ringMemo = null;
+  function ringItems() {
+    const d = def();
+    if (ringMemo?.d === d) return ringMemo.items;
+    const names = Object.keys(T), oc = oceans(d), rest = names.filter(t => !oc[t]);
+    const st = { ...(rest.length ? DB.tagStats(d, undefined, rest) : {}), ...oc }, ids = names.filter(t => st[t]);
+    const rank = (key, tie) => new Map([...ids].sort((a, b) => st[b][key] - st[a][key] || tie(a, b)).map((t, i) => [t, i + 1]));
+    const r = rank('supply', (a, b) => st[b].n - st[a].n || a.localeCompare(b)), sr = rank('rate', (a, b) => a.localeCompare(b));
+    ringMemo = { d, items: ids.map(t => ({ tag: t, r: r.get(t), s: sr.get(t), cls: oc[t]?.cls || 'none', rate: st[t].rate, supply: st[t].supply, n: st[t].n, hits: st[t].hits })) };
+    return ringMemo.items;
+  }
+  const RING_KEYS = () => [['blue', 'blue', OCEAN.blue()], ['red', 'red', OCEAN.red()], ['busy', 'fill', OCEAN.busy()], ['other', 'flat', tx('其他判断', 'Other calls')]];
+  // The ring shows each tag on its own. A tag with too few games to judge on its own (the same bar as Try adding) is
+  // left off the ring; the rest keep their places.
+  const ringShown = () => ringItems().filter(it => S.combo.includes(it.tag) || enough({ n: it.n, O: it.hits }));
+  // The combo sits in the left column, in view while the page scrolls; only when the columns stack does a change
+  // made further down need to bring it back into view.
+  function toCombo() {
+    const el = $('stIn'); if (!el) return;
+    const r = el.getBoundingClientRect(); if (r.top >= 0 && r.top < innerHeight - 120) return;
+    el.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
+  }
+  const ringCall = it => it.cls === 'none' ? tx('不判断（通用标签）', 'No call (generic tag)') : OCEAN[it.cls]();
+  function ringRows(it, row, short) {   // short: the pinned card's narrow column
+    const gap = it.r - it.s;
+    return row(short ? tx('新作数名次', 'Release rank') : tx('2022–24 新作数名次', 'Release rank, 2022–24'), short ? `#${it.r} · ${pc(it.supply, 2)}` : `#${it.r} · ${tx('占新作', 'share')} ${pc(it.supply, 2)}`)
+      + row(tx('成功率名次', 'Success rank'), `#${it.s} · ${pc(it.rate)}`)
+      + row(short ? tx('转向', 'Turn') : tx('从内到外', 'Inner to outer'), gap > 0 ? tx(`逆时针 ${gap} 名`, short ? `${gap} anticlockwise` : `${gap} places anticlockwise`) : gap < 0 ? tx(`顺时针 ${-gap} 名`, short ? `${-gap} clockwise` : `${-gap} places clockwise`) : tx('不转', 'no turn'));
+  }
+  function ringTip(it) {
+    const row = (k, v) => `<div class="r"><span>${k}</span><span>${v}</span></div>`;
+    return `<b>${esc(tagLabel(it.tag))}</b>` + ringRows(it, row) + row(tx('蓝海 / 红海判断', 'Ocean call'), ringCall(it))
+      + `<div class="r note">${tx('点击固定，再决定是否以它开始', 'Click to pin it, then choose whether to start with it')}</div>`;
+  }
+  // A click on the ring only pins a tag; its card, beside the ring, gives the tag's own numbers and a button that starts
+  // the lane with it (step 2). Adding tags to a combo happens there, where the numbers are the combo's.
+  let ringPin = null, ringApi = null;
+  function ringPick() {
+    const it = ringPin && ringItems().find(x => x.tag === ringPin);
+    if (!it) return `<p class="st-ring-hint">${canDrag.matches ? tx('点环上的一条线或名字，在这里查看，再以它开始。', 'Click a line or name on the ring to see it here, then start with it.') : tx('点环上的一条线或名字，在这里查看，再以它开始。', 'Tap a line or name on the ring to see it here, then start with it.')}</p>`;
+    const n = S.combo.length, same = n === 1 && S.combo[0] === it.tag, ok = enough({ n: it.n, O: it.hits }), row = (k, v) => `<span>${k} <b>${v}</b></span>`;
+    const others = S.combo.filter(t => t !== it.tag);
+    const note = `<p class="st-ring-room${ok ? '' : ' thin'}">${ok ? tx(`2018–24 年 ${fmt(it.n)} 款，${fmt(it.hits)} 款成功。`, `${fmt(it.n)} games in 2018–24, ${fmt(it.hits)} succeeded.`)
+      : tx(`2018–24 年只有 ${fmt(it.n)} 款（${fmt(it.hits)} 款成功），太少，难下结论。`, `Only ${fmt(it.n)} games in 2018–24 (${fmt(it.hits)} succeeded): too few to judge.`)}</p>`;
+    const swap = others.length ? `<p class="st-ring-swap">${tx(`会去掉当前组合里的 ${others.map(t => esc(tagLabel(t))).join('、')}`, `Drops ${others.map(t => esc(tagLabel(t))).join(', ')} from the current tags`)}</p>` : '';
+    const act = same ? `<button type="button" class="st-btn pri" data-ring-act="lane">${tx('下一步：加标签看变化 →', 'Next: test another tag →')}</button>`
+      : `<button type="button" class="st-btn${ok ? ' pri' : ''}" data-ring-act="start"${ok ? '' : ' disabled'}>${tx('以这个标签开始 →', 'Start with this tag →')}</button>`;
+    // Keep the selected tag and action together above or below the plot.
+    return `<div class="st-ring-pick">
+      <div class="st-ring-pick-main"><div class="st-ring-pick-hd"><b>${esc(tagLabel(it.tag))}</b><span class="st-verdict ${({ blue: 'blue', red: 'red', busy: 'fill' })[it.cls] || 'flat'}"><i></i>${ringCall(it)}</span>${S.combo.includes(it.tag) ? `<span class="st-ring-on">✓ ${tx('在当前组合里', 'In the current tags')}</span>` : ''}</div>
+      <p class="st-ring-ranks">${ringRows(it, row, true)}</p>${note}</div>
+      <div class="st-ring-acts">${act}${swap}</div>
+      <button type="button" class="st-ring-x" data-ring-act="unpin" aria-label="${tx('取消固定', 'Unpin')}">×</button></div>`;
+  }
+  function ringAct(act, key) {
+    const t = ringPin; if (!t) return;
+    hideTip();
+    if (act === 'unpin') { ringPin = null; drawRing(); if (key) $('stRing')?.querySelector('.rg-name')?.focus({ preventScroll: true }); return; }
+    if (act === 'start') S.combo = [t];
+    ringPin = null; S.view = 'lane'; render(); root.scrollTop = 0;
+    if (key) $('stQ')?.focus({ preventScroll: true });
+  }
+  function ringCard() {
+    const N = ringItems().length, items = ringShown(), hidden = N - items.length, kind = it => ({ blue: 'blue', red: 'red', busy: 'busy' })[it.cls] || 'other';
+    return `<section class="st-card st-ring" id="stRingCard">
+      <div class="st-ring-hd"><h3>${chart('ring')}</h3></div>
+      <div class="st-ring-body" id="stRingBody">
+        <div class="st-ring-side">
+          ${chartHelp(tx('点一条线或标签名，查看排名并选择起始标签。', 'Select a line or name to check its ranks and pick your first tag.'),
+            `<p>${tx(`内圈按 2022–24 年新作数排名，外圈按${defTxt()}的比例排名（按发行年份校正）。两圈都从顶部缺口右侧的第 1 名顺时针排到第 ${N} 名。`,
+              `The inner ring ranks tags by 2022–24 releases. The outer ring ranks them by the year-adjusted share of games that ${defTxt()}. Both run clockwise from #1 to #${N}, starting just right of the gap.`)}</p>
+            <p>${tx('从内向外看，逆时针转表示成功率排名高于新作数排名，顺时针转则相反。转角越大，名次差越大。颜色只跟同类标签比较，指向图例可单独查看一类。', 'Follow a line outward. An anticlockwise turn means success ranks above release count. Clockwise means it ranks below. Larger turns mean wider gaps. Colours compare tags within their own category. Focus a legend item to isolate it.')}</p>
+            <p>${tx('这里单独比较每个标签。未选标签在 2018–24 年少于 40 款游戏或少于 5 款成功时隐藏。也可以搜索未标名的标签，再点卡片上的按钮开始组合。', 'Each tag stands alone here. Unselected tags with fewer than 40 games or 5 successes in 2018–24 are hidden. Search to find an unlabelled tag, then use its card to start a combination.')}</p>`, 'st-ring-notes')}
+          <div class="st-ring-key">${RING_KEYS().map(([k, c, t]) => `<span class="st-verdict ${c}" tabindex="0" data-ring-key="${k}"><i></i>${t} · ${items.filter(it => kind(it) === k).length}</span>`).join('')}
+            ${hidden ? `<small class="st-ring-hidden">${tx(`另有 ${hidden} 个数据太少，未画出`, `${hidden} more with too few games left off`)}</small>` : ''}</div>
+        </div>
+        <div class="st-ring-plot" id="stRing"></div>
+        <div class="st-ring-pickbox" id="stRingPick" aria-live="polite"></div>
+      </div></section>`;
+  }
+  function drawRing() {
+    const el = $('stRing'); if (!el) return;
+    const shown = ringShown();
+    if (ringPin && !shown.some(it => it.tag === ringPin)) ringPin = null;   // a pinned tag that dropped off the ring lets go
+    ringApi = ringChart(el, { items: shown.map(it => ({ ...it })), total: ringItems().length, chosen: new Set(S.combo), pinned: ringPin, label: tagLabel, say: tx, tipHtml: ringTip, showTip, hideTip,
+      onPin: (tag, key) => {
+        ringPin = tag; drawRing();
+        if (key) (tag ? $('stRingPick').querySelector('[data-ring-act]:not([data-ring-act=unpin])') : el.querySelector('.rg-name'))?.focus();
+        if (tag) el.dispatchEvent(new Event('studio-pin', { bubbles: true }));
+      } });
+    $('stRingPick').innerHTML = ringPick();
+    for (const k of root.querySelectorAll('[data-ring-key]:not([data-wired])')) {
+      const on = () => ringApi?.focus(k.dataset.ringKey), off = () => ringApi?.focus(null);
+      k.dataset.wired = 1; k.addEventListener('pointerenter', on); k.addEventListener('pointerleave', off); k.addEventListener('focus', on); k.addEventListener('blur', off);
+    }
+  }
+  const laneCols = (side, main, notice = '') => `<div class="st-lanegrid"><aside class="st-laneside" aria-label="${tx('当前组合', 'Current tags')}">${notice}${side}</aside><div class="st-lanemain">${main}</div></div>`;
+  // ---------- step 1: pick a starting tag ----------
+  // A page of its own for the ring, which judges each tag alone: that suits a first tag. Combining tags (step 2) makes
+  // games carry all of them and shifts the numbers, so there the guide is Try adding's ↑↓, not the ring's oceans.
+  // It keeps step 2's left column (the current tags and the search), so what is chosen stays in view.
+  function renderStart() {
+    const notice = S.notice && S.notice.key === S.combo.join('|') ? `<div class="st-notice" role="status">${S.notice.html}</div>` : '';
+    const next = S.combo.length ? `<button type="button" class="st-btn pri st-curnext" data-go-lane>${tx('下一步：加标签看变化 →', 'Next: test another tag →')}</button>` : '';
+    $('stBody').innerHTML = laneCols(comboBar(null, next), ringCard(), notice);
+    drawRing(); wireLane();
+  }
+
+  // ---------- step 2: the lane, and what one more tag does ----------
   function renderLane() {
     const body = $('stBody'), notice = S.notice && S.notice.key === S.combo.join('|') ? `<div class="st-notice" role="status">${S.notice.html}</div>` : '';
-    if (!S.combo.length) { body.innerHTML = notice + comboBar() + `<div class="st-empty">${tx('先选一个标签，看看它的赛道。', 'Pick a tag to see its lane.')}</div>`; wireLane(); $('stQ').focus(); return; }
+    // Two columns: the chosen tags, how to change them and how the lane is doing stay in view on the left while the
+    // lane's detail scrolls on the right (one column, side first, on a narrow page)
+    const cols = (side, main) => laneCols(side, main, notice);
+    if (!S.combo.length) return renderStart();
     const L = laneData(S.combo), [[pk, pt], [ck, ct]] = verdictOf(L), y0 = L.years[0], y1 = L.years[L.years.length - 1];
     const name = S.combo.map(t => esc(tagLabel(t))).join('<span class="plus">+</span>');
     const lede = L.all.n === 0 ? tx('2018–2024 年没有同时带这些标签的游戏。', 'No game released 2018–2024 carries all of these tags.') : tx(
@@ -439,41 +572,49 @@ export function createStudio(host) {
     const kpi = (k, v, d, cls = '') => `<div class="st-kpi ${cls}"><div class="k">${k}</div><div class="v">${v}</div><div class="d">${d}</div></div>`;
     // Recompute the baseline without the final tag, including when opening a shared link.
     const baseTags = S.combo.slice(0, -1);
-    const base = baseTags.length && enough(L.all) ? DB.oe(DB.withTags(baseTags), def()) : null;
-    const comparison = base && enough(base) ? `<p class="st-baseline">${esc(baseTags.map(tagLabel).join(' + '))} <b>${times(base.ratio)}</b>
-      <span>+ ${esc(tagLabel(S.combo.at(-1)))} → <b>${times(L.all.ratio)}</b></span></p>` : '';
+    const base = baseTags.length ? DB.oe(DB.withTags(baseTags), def()) : null;
+    const result = o => `<b>${times(o.ratio)}</b> · ${fmt(o.n)} ${tx('款', 'games')}`;
+    const comparison = base ? `<p class="st-baseline">${esc(baseTags.map(tagLabel).join(' + '))} ${result(base)}
+      <span>+ ${esc(tagLabel(S.combo.at(-1)))} → ${result(L.all)}</span>
+      ${enough(base) && enough(L.all) ? '' : tx('样本或成功数太少，无法可靠比较。', 'Too few games or successes for a reliable comparison.')}</p>` : '';
     const onMap = S.combo.length === 1 && T[S.combo[0]], [ocB, ocWhy] = oceanBadge();
-    body.innerHTML = notice + comboBar(L) + `
-      <section class="st-hero"><div>
-          <span class="st-verdict ${pk}"><i></i>${pt}</span> <span class="st-verdict ${ck}"><i></i>${ct}</span>${ocB}
-          <h1>${name}</h1>${comparison}${onMap ? `<button type="button" class="st-link st-onmap" data-onmap="${esc(S.combo[0])}">${tx(`在地图上看「${esc(T[S.combo[0]].name)}」展馆 ↗`, `See its pavilion on the map ↗`)}</button>` : ''}<details class="st-context"><summary>${tx('展开趋势与判断依据', 'See trends and supporting data')}</summary><p class="st-lede">${lede}</p>${ocWhy}</details>
-          <button class="st-btn pri" type="button" data-go-plan="1">${tx('设置价格和语言，比较方案 →', 'Compare prices and languages →')}</button></div>
+    body.innerHTML = cols(comboBar(L, `
+      <section class="st-sidelane" tabindex="-1" aria-label="${tx('当前组合的表现', 'How these tags are doing')}">
+        <div class="st-verdicts"><span class="st-verdict ${pk}"><i></i>${pt}</span><span class="st-verdict ${ck}"><i></i>${ct}</span>${ocB}</div>${comparison}
         <div class="st-kpis">
           ${kpi(tx('成功率 vs 大盘（按年份校正）', 'Success vs the market (year-adjusted)'), times(L.all.ratio), tx(`95% 区间 ${times(L.all.lo)}–${times(L.all.hi)} · 1× = 大盘`, `95% range ${times(L.all.lo)}–${times(L.all.hi)} · 1× = market`), 'big')}
           ${kpi(tx('游戏数 2018–24', 'Games 2018–24'), fmt(L.all.n), tx(`其中 ${fmt(L.all.O)} 款成功`, `${fmt(L.all.O)} succeeded`))}
           ${kpi(tx('原始成功率', 'Raw success rate'), pc(L.raw), tx(`大盘 ${pc(mkt())}`, `market ${pc(mkt())}`))}
           ${kpi(tx('2024 年新作占比', 'Share of 2024 releases'), pc(y1.share, 2), y0.share ? tx(`2018 年 ${pc(y0.share, 2)}`, `2018: ${pc(y0.share, 2)}`) : tx('2018 年还没有这类游戏', 'none released in 2018'))}
           ${kpi(tx('2024 年对手', 'Rivals in 2024'), fmt(y1.n), tx('同年发行的同赛道游戏', 'same-lane games released that year'))}
-        </div></section>
+        </div></section>`), `
+      <section class="st-hero"><div>
+          <h1>${name}</h1>${onMap ? `<button type="button" class="st-link st-onmap" data-onmap="${esc(S.combo[0])}">${tx(`在地图上看「${esc(T[S.combo[0]].name)}」展馆 ↗`, `See its pavilion on the map ↗`)}</button>` : ''}${chartHelp(`<strong>${tx('趋势与判断依据', 'Trends and supporting data')}</strong>`, `<p class="st-lede">${lede}</p>${ocWhy}`, 'st-context')}
+          <button class="st-btn pri" type="button" data-go-plan="1">${tx('设置价格和语言，比较方案 →', 'Compare prices and languages →')}</button></div></section>
       <div class="st-grid2" id="stCompare" tabindex="-1">
-        <section class="st-card"><h3>${tx('再加一个标签，会落在哪？', 'Add one more tag: where does it land?')}</h3>
-          <p class="cap">${tx('每个点 = 当前组合 + 一个常见搭配标签。组合越窄游戏越少，所以点都在圆圈左边；要看的是<b>落得多高</b>（成功率，2018–24，按年份校正）。点击加入组合。', 'Each dot is this combo plus one tag it often appears with. A narrower combo always has fewer games, so every dot sits left of the ring; the question is <b>how high it lands</b> (success, 2018–24, year-adjusted). Click a dot to add it.')}</p>
+        <section class="st-card"><h3>${chart('scatter')}</h3>
+          ${chartHelp(tx('点一个彩点再加一个标签。高于空心圈，表示成功率更高。', 'Select a dot to add one more tag. Dots above the open circle have higher success.'),
+            `<p>${tx('空心圈是当前组合。每个彩点只多一个标签，游戏必须同时带有这些标签。越往右，2024 年新作占比越高。点越大，样本越多。', 'The open circle marks your current tags. Each dot adds one tag and counts games with all of them. Farther right means a larger share of 2024 releases. Larger dots represent more games.')}</p>
+            <p>${tx('高度是 2018–24 年按发行年份校正的成功率相对大盘的倍数。用方向键浏览彩点，按回车或空格加入。', 'Height shows year-adjusted success relative to the market in 2018–24. Use arrow keys to browse dots and Enter or Space to add a tag.')}</p>`)}
           <div id="stMap"></div></section>
-        <section class="st-card"><h3>${tx('竞争和表现怎么变', 'How competition and performance changed')}</h3>
-          ${trendSentences(L)}
-          <p class="cap">${tx('柱 = 当年新作中的占比；线 = 当年成功率 vs 大盘，阴影是 95% 区间，游戏少的年份区间更宽。', 'Bars: share of that year\'s new releases. Line: success vs the market that year, with its 95% range shaded; years with few games get wide ranges.')}</p>
+        <section class="st-card"><h3>${chart('trend')}</h3>
+          ${chartHelp(tx('柱子看新作占比，折线看成功率相对大盘的变化。', 'Bars show release share. The line tracks success relative to the market.'),
+            `<p>${tx('逐年对照两张图，看竞争变激烈时，成功率是否仍高于同年大盘。阴影是 95% 区间，样本越少通常越宽。', 'Compare each year to see whether success stayed above the market as competition grew. Shading shows the 95% interval, usually wider with fewer games.')}</p>${trendSentences(L)}`)}
           <div id="stTrend"></div></section>
       </div>
-      <section class="st-card"><div class="st-hd"><h3>${tx('缩小范围：当前组合 + 一个标签', 'Narrow it down: this combo + one more tag')}</h3>
-        <p class="cap">${tx('表现更好的一组按 95% 区间下限从高到低排，更差的一组按区间上限从低到高排，样本少的组合不会因为运气排到前面。', 'Better combos are ranked by the low end of their 95% range, worse ones by the high end, so small lucky (or unlucky) combos do not jump the queue.')}</p></div>
+      <section class="st-card"><div class="st-hd"><h3>${chart('compare')}</h3>
+        ${chartHelp(tx('点 + 试新搭配，黑线是当前组合。', 'Select + to add a tag. A dark tick marks your current tags.'),
+          `<p>${tx('细线是 95% 区间。较高组按下限从高到低排，较低组按上限从低到高排，以减少小样本影响。', 'Lines show 95% intervals. We sort by the highest lower bound for gains and the lowest upper bound for drops.')}</p>`)}</div>
         <div id="stComp"></div></section>
-      <section class="st-card"><h3>${tx('评价数分布和商店页做法', 'Review counts and store-page practice')}</h3>
-        <div id="stStore"></div>
-        <p class="cap">${tx('成功率按这条赛道的发行年份结构校正，和下面“方案”用的是同一种算法。这些都是相关，不是因果：有外部发行商、截图多的游戏往往本来投入就更大。Early Access 是抓取数据时的状态，已经正式发售的游戏不再带这个标记。', 'Success rates are adjusted to this lane\'s mix of release years, the same method the plans use. These are correlations, not causes: games with an outside publisher or many screenshots often had bigger budgets to begin with. Early Access is the status when the data was collected; games that have since fully launched no longer carry it.')}</p></section>
+      <section class="st-card"><h3>${chart('store')}</h3>
+        ${chartHelp(tx('按发行方式、截图数和抢先体验状态比较成功率。', 'Compare success by publisher, screenshots and Early Access.'),
+          `<p>${tx('已按发行年份校正，预算也可能影响结果。抢先体验以采集时为准。', 'Rates adjust for release year. Budgets may also matter. Early Access is as recorded at collection.')}</p>`)}
+        <div id="stStore"></div></section>
       <section class="st-card"><h3>${tx('这条赛道里被看见的游戏', 'The games that made it in this lane')}</h3>
         <p class="cap">${tx('2018–2024 发行，按评价数排序。', 'Released 2018–2024, by number of reviews.')}</p><div class="st-games" id="stGames"></div></section>
       <div class="st-next"><button class="st-btn pri" type="button" data-go-plan="1">${tx('用这个组合做方案 →', 'Plan a game in this lane →')}</button></div>
-      <p class="st-foot">${tx('“按年份校正”：每款游戏和同年发行的全部有标签游戏比较，因为新游戏还没来得及攒评价。所有结果都是相关，不是因果；热门游戏的标签更多，所以细分组合的数值整体偏高，看相对排序更可靠。', '“Year-adjusted”: each game is compared with every tagged game released the same year, because newer games have had less time to collect reviews. Everything here is correlation, not cause. Popular games carry more tags, so narrow combos read high overall; the ranking is more reliable than the absolute value.')}</p>`;
+      ${chartHelp(tx('历史差异只能说明相关性。', 'Historical differences show associations only.'),
+        `<p>${tx('新作积累评价时间短，只与同年有标签的游戏比。热门游戏标签多，细分组合的倍数可能偏高，建议看相对排名。', 'Compare tagged games from the same year. Hits often have more tags, inflating narrow combinations. Check relative ranks.')}</p>`)}`);
     drawLaneMap(L); drawTrend(L); drawComp(L); drawStore(); drawGames(L);
     wireLane();
   }
@@ -481,14 +622,24 @@ export function createStudio(host) {
     const body = $('stBody');
     body.onclick = e => {
       if (e.target.closest('[data-go-plan]')) { S.view = 'plan'; render(); root.scrollTo({ top: 0 }); return; }
+      if (e.target.closest('[data-go-lane]')) { S.view = 'lane'; render(); root.scrollTop = 0; return; }
+      const ra = e.target.closest('[data-ring-act]'); if (ra) { ringAct(ra.dataset.ringAct, e.detail === 0); return; }
+      const fd = e.target.closest('[data-ring-find]');   // step 1's search pins the tag on the ring
+      if (fd) { ringPin = fd.dataset.ringFind; $('stQ').value = ''; $('stSugg').classList.remove('open'); hideTip(); drawRing();
+        const b = $('stRingPick')?.querySelector('[data-ring-act]:not([data-ring-act=unpin])'); b?.focus({ preventScroll: true }); $('stRingPick')?.scrollIntoView({ block: 'nearest' });
+        $('stRing').dispatchEvent(new Event('studio-pin', { bubbles: true })); return; }
       const om = e.target.closest('[data-onmap]'); if (om) { close(true); host.openTag(om.dataset.onmap); return; }
-      const bn = e.target.closest('[data-bench]'); if (bn) { S.bench = S.bench === +bn.dataset.bench ? null : +bn.dataset.bench; render(); const b = root.querySelector(`[data-bench="${bn.dataset.bench}"]`); if (b) b.focus(); return; }
+      const bn = e.target.closest('[data-bench]'); if (bn) { S.bench = S.bench === +bn.dataset.bench ? null : +bn.dataset.bench; render(); const b = root.querySelector(`[data-bench="${bn.dataset.bench}"]`); if (b) b.focus({ preventScroll: true }); return; }
       const rm = e.target.closest('[data-rm]'), add = e.target.closest('[data-add]'), pre = e.target.closest('[data-preset]');
-      if (rm) { S.combo = S.combo.filter(t => t !== rm.dataset.rm); render(); }
-      else if (add) {   // a search result keeps the search going; anything further down goes back up to the combo
+      if (rm) removeTag(rm);
+      else if (add) {   // a search result keeps the search going; an add from further down goes up to the combo
         const searching = !!add.closest('#stSugg');
         if (!S.combo.includes(add.dataset.add)) S.combo.push(add.dataset.add); hideTip(); render();
-        if (searching) $('stQ').focus(); else root.scrollTo({ top: 0, behavior: 'smooth' });
+        if (searching) $('stQ').focus();
+        else if (!add.closest('.st-laneside')) {
+          if (e.detail === 0) root.querySelector('.st-sidelane').focus();
+          else toCombo();
+        }
       }
       else if (pre) { S.combo = pre.dataset.preset.split('|'); render(); }
     };
@@ -497,18 +648,23 @@ export function createStudio(host) {
     let tm = 0;
     q.addEventListener('input', () => { clearTimeout(tm); tm = setTimeout(() => {
       const ql = q.value.trim().toLowerCase(), at = t => Math.min(...[t, T[t]?.zh || '', T[t]?.name || ''].map(s => { const i = s.toLowerCase().indexOf(ql); return i < 0 ? 99 : i; }));
-      const hits = ql ? tagList.filter(t => !S.combo.includes(t) && at(t) < 99).sort((a, b) => at(a) - at(b) || tagCount(b) - tagCount(a)).slice(0, 6) : [];
-      sug.innerHTML = hits.map(t => `<button type="button" role="option" data-add="${esc(t)}"><b>${esc(tagLabel(t))}</b><span>${lang === 'zh' && tagLabel(t) !== t ? esc(t) + ' · ' : ''}${fmt(tagCount(t))} ${tx('款', 'games')}</span></button>`).join('')
+      const start = S.view === 'start', onRing = start && new Set(ringShown().map(it => it.tag));
+      const hits = ql ? tagList.filter(t => (start ? onRing.has(t) : !S.combo.includes(t)) && at(t) < 99).sort((a, b) => at(a) - at(b) || tagCount(b) - tagCount(a)).slice(0, 6) : [];
+      sug.innerHTML = hits.map(t => `<button type="button" role="option" ${start ? 'data-ring-find' : 'data-add'}="${esc(t)}"><b>${esc(tagLabel(t))}</b><span>${lang === 'zh' && tagLabel(t) !== t ? esc(t) + ' · ' : ''}${fmt(tagCount(t))} ${tx('款', 'games')}</span></button>`).join('')
         || (ql ? `<div class="st-none">${tx(`没找到标签“${esc(q.value.trim())}”。试试英文名，或名字的一部分。`, `No tag matches “${esc(q.value.trim())}”. Try part of its name.`)}</div>` : '');
       sug.classList.toggle('open', !!sug.innerHTML); }, 120); });
     q.addEventListener('keydown', e => {
-      if (e.key === 'Enter') sug.querySelector('[data-add]')?.click();
+      if (e.key === 'Enter' && !e.isComposing) {
+        // A choice can move focus to the guide. Don't also activate its Next button.
+        e.preventDefault();
+        sug.querySelector('[data-add],[data-ring-find]')?.click();
+      }
       if (e.key === 'Escape') sug.classList.remove('open');
       if (e.key === 'Backspace' && !q.value && S.combo.length) { S.combo.pop(); render(); $('stQ').focus(); }
     });
   }
 
-  // ---------- step 2: compare plans ----------
+  // ---------- step 3: compare plans ----------
   const PRICE_T = () => [tx('免费', 'Free'), '<$5', '$5–10', '$10–20', '$20–30', '$30+'];
   const LANG_T = () => [tx('1 种', '1 language'), tx('2–4 种', '2–4 languages'), tx('5–9 种', '5–9 languages'), tx('10+ 种', '10+ languages')];
   const LANG_EX = () => [tx('通常只有英文', 'usually English only'), tx('如 英/中/日', 'e.g. EN, ZH, JA'), tx('主流欧亚语言', 'major EU + Asian'), tx('几乎全覆盖', 'near-global')];
@@ -521,6 +677,8 @@ export function createStudio(host) {
   function renderPlan() {
     syncHash();   // price, languages and plan tabs re-render here without render(), so the share link follows every edit
     const body = $('stBody');
+    // Keep the editor in place when changing a setting beneath a long tag list.
+    const sideScroll = body.querySelector('.st-editor')?.parentElement.scrollTop || 0;
     if (!S.combo.length) { body.innerHTML = `<div class="st-empty">${tx('先在第 1 步选一条赛道。', 'Pick a lane in step 1 first.')}</div>`; return; }
     const rows = DB.withTags(S.combo), k = def(), pl = S.plans[S.active];
     const est = S.plans.map(p => DB.cohort(rows, planPred(p), k)), lane = DB.cohort(rows, null, k), mk = DB.marketFor(rows, k);
@@ -538,32 +696,37 @@ export function createStudio(host) {
       <div class="st-planhd"><h2>${tx(`在 <b>${name}</b> 里比较方案`, `Comparing plans for <b>${name}</b>`)}</h2>
         <div class="st-presets">${tx('换一条赛道：', 'Another lane:')} ${PRESETS.filter(p => p.length !== S.combo.length || !p.every(t => S.combo.includes(t))).map(p => `<button type="button" data-preset="${esc(p.join('|'))}">${esc(p.map(tagLabel).join(' + '))}</button>`).join('')} <button type="button" class="st-link" data-go="lane">${tx('自己选…', 'Choose…')}</button></div></div>
       <p class="st-plan-help">${tx('切换方案，分别调整价格和语言数，再比较同类游戏的历史成功率。', 'Set the price and language count for each plan, then compare historical success rates for similar games.')}</p>
-      <div class="st-plan">
-        <aside class="st-card st-editor">
+      ${laneCols(`${currentTags()}
+        <div class="st-card st-editor">
           <div class="st-tabs" role="tablist">${S.plans.map((p, i) => `<button type="button" role="tab" aria-selected="${i === S.active}" data-plan="${i}" class="${i === S.active ? 'on' : ''}" style="--pc:${PLAN_COL[i]}"><i></i>${tx('方案', 'Plan')} ${p.name}<small>${est[i].n ? pc(est[i].rate, 0) : '—'}</small></button>`).join('')}
             ${S.plans.length < 3 ? `<button type="button" data-plan="new" class="new">+ ${tx('新方案', 'New')}</button>` : `<button type="button" data-plan="del" class="new" title="${tx('删除当前方案', 'Delete this plan')}">− ${tx('删除', 'Delete')}</button>`}</div>
-          <div class="st-f"><div class="st-fl">${tx('赛道', 'Lane')}</div><div class="st-lane">${S.combo.map(t => `<span class="st-chip" style="--fc:${tagColor(t)}">${esc(tagLabel(t))}</span>`).join('')}<button type="button" class="st-link" data-go="lane">${tx('修改', 'Change')}</button></div></div>
           <div class="st-f"><div class="st-fl">${tx('价格', 'Price')}</div><div class="st-pills">${PRICE_T().map((t, j) => `<button type="button" data-price="${j}" class="${pl.price === j ? 'on' : ''}" aria-pressed="${pl.price === j}">${t}</button>`).join('')}</div></div>
           <div class="st-f"><div class="st-fl">${tx('支持几种语言', 'How many languages')}</div><div class="st-pills col">${LANG_T().map((t, j) => `<button type="button" data-lt="${j}" class="${pl.lt === j ? 'on' : ''}" aria-pressed="${pl.lt === j}">${t}<small>${LANG_EX()[j]}</small></button>`).join('')}</div></div>
-          <p class="st-note">${tx('只比较价格档和语言数：具体哪几种语言、游戏时长、发售年份都不参与计算。只有约 20% 的游戏有时长数据，而且这些游戏的成功率远高于平均（46% 对约 1%）；未来年份没有数据。', 'Only price tier and number of languages are compared. Which languages, playtime and launch year are left out: only about 20% of games have playtime data, and those are far more successful than average (46% vs about 1%), and future years have no data.')}</p>
-        </aside>
-        <div class="st-main">
-          <section class="st-card"><div class="st-hd"><h3>${tx('成功的机会', 'Chance of success')}</h3>
-            <p class="cap">${tx(`<b>估计值</b>：过去 ${name} 里价格档和语言数都相同的游戏有多少${defTxt()}，逐年计算并按发行年份校正，样本少时向当年赛道均值收缩。横线 = 95% 区间（自助法）。右侧小字是实际观察到的成功数。`, `<b>Estimate</b>: how often past ${name} games with the same price tier and number of languages ${defTxt()}, computed per release year and pulled toward that year's lane average when thin. Bars are 95% ranges (bootstrap). The small print on the right is what was actually observed.`)}</p></div>
+          ${chartHelp(tx('方案只比较价格档和语言数。', 'Plans compare price tiers and language counts.'),
+            `<p>${tx('具体语种、游玩时长和计划发行年份不参与比较。只有约 20% 的游戏有时长数据，且这组游戏的成功率远高于平均（46% 对约 1%）。未来年份没有数据。', 'Specific languages, playtime and planned release year are excluded. Only about 20% of games report playtime and they succeed far more often than average (46% vs about 1%). Future years have no observations.')}</p>`, 'st-note')}
+        </div>`, `<div class="st-main">
+          <section class="st-card"><div class="st-hd"><h3>${chart('odds')}</h3>
+            ${chartHelp(tx('点是估计成功率，横线是 95% 区间。', 'Dots show estimated success rates. Lines show 95% intervals.'),
+              `<p>${tx(`只看 ${name} 中价格档和语言数都符合方案的游戏，逐年计算${defTxt()}的比例，再按赛道的发行年份结构加权。样本少时估计值会向当年赛道平均值靠近。区间用自助法估计，右侧列出实际成功数和样本数。`, `For ${name} games matching both settings, we estimate how often they ${defTxt()} each year and weight the results by the lane’s release year mix. Small samples pull estimates toward that year’s lane average. Intervals use bootstrapping. Counts on the right show observed successes and sample sizes.`)}</p>`)}</div>
             <div id="stOdds"></div><div id="stDiff" class="st-callout"></div></section>
-          <section class="st-card"><div class="st-hd"><h3>${tx(`如果方案 ${pl.name} 只改一件事`, `What if Plan ${pl.name} changed one thing?`)}</h3>
-            <p class="cap">${tx(`左：语言数不变（${LANG_T()[pl.lt]}），只改价格。右：价格不变（${PRICE_T()[pl.price]}），只改语言数。高亮 = 方案 ${pl.name} 现在的位置；少于 30 款的档位颜色变浅。`, `Left: keep ${LANG_T()[pl.lt]}, change only the price. Right: keep ${PRICE_T()[pl.price]}, change only the number of languages. Highlighted = where Plan ${pl.name} is now; tiers with fewer than 30 games are faded.`)}</p></div>
+          <section class="st-card"><div class="st-hd"><h3>${tx(`方案 ${pl.name} · 价格、语言数与成功率`, `Plan ${pl.name} · Success by price and language count`)}</h3>
+            ${chartHelp(tx('高亮柱是当前选择。', 'Your choices are highlighted.'),
+              `<p>${tx(`每张图只改一项。细线为 95% 区间。少于 30 款淡显，少于 10 款隐藏。`, `Each chart varies one setting. Lines show 95% intervals. Bars fade below 30 games and disappear below 10.`)}</p>`)}</div>
             <div class="st-grid2 tight"><div id="stPriceB"></div><div id="stLangB"></div></div><div id="stHint" class="st-callout"></div></section>
           <section class="st-card"><h3>${tx(`和方案 ${pl.name} 最像的游戏`, `Games most like Plan ${pl.name}`)}</h3>
-            <p class="cap">${tx('同一赛道、2018–2024 发行，赛道标签排得越靠前、价格和语言越接近，排名越高。成功和没成功的各看几款。', 'Same lane, released 2018–2024, ranked by how prominently they carry the lane tags and how close their price and languages are. Some that made it, some that did not.')}</p>
+            ${chartHelp(tx('对照达标和未达标的同类游戏。', 'Compare hits and misses.'),
+              `<p>${tx('取自 2018–24 年同赛道游戏。赛道标签越靠前、价格和语言数越接近当前方案，排名越高。', '2018–24 games in this lane rank by similarity in main tags, price and language count.')}</p>`)}
             <div class="st-sub" style="margin-top:0">${tx('成功了', 'Made it')}</div><div class="st-games" id="stSimHit"></div>
             <div class="st-sub">${tx('没成功', 'Did not')}</div><div class="st-games" id="stSimMiss"></div></section>
           ${S.sm === 'g' ? `<p class="st-foot">${tx('注意：“流水 ≥ $100 万”按定义就和价格有关，价格越高，需要的持有量越少，所以价格档的差异会被放大。', 'Note: “Gross ≥ $1M” depends on price by definition (a higher price needs fewer owners to qualify), so it exaggerates price differences.')}</p>` : ''}
-        </div></div>`;
+        </div>`)}`;
     drawOdds(est, lane, mk, iv); drawDiff(est, boot);
-    drawTiers('stPriceB', tx('价格档', 'Price tier'), ifPrice, pl.price); drawTiers('stLangB', tx('语言数', 'Number of languages'), ifLang, pl.lt);
+    drawTiers('stPriceB', chart('price'), ifPrice, pl.price); drawTiers('stLangB', chart('languages'), ifLang, pl.lt);
     drawHint(ifPrice, ifLang, est[S.active]); drawSimilar(rows, pl);
+    body.querySelector('.st-laneside').scrollTop = sideScroll;
     body.onclick = e => {
+      const rm = e.target.closest('[data-rm]');
+      if (rm) { removeTag(rm); return; }
       const t = e.target.closest('[data-plan],[data-price],[data-lt],[data-go],[data-preset]'); if (!t) return;
       if (t.dataset.go) { S.view = t.dataset.go; render(); root.scrollTop = 0; return; }
       if (t.dataset.preset) { S.combo = t.dataset.preset.split('|'); render(); return; }
@@ -574,7 +737,7 @@ export function createStudio(host) {
       if (v === 'new') { S.plans.push({ ...pl, name: 'ABC'[S.plans.length] }); S.active = S.plans.length - 1; }
       else if (v === 'del') { S.plans.splice(S.active, 1); S.plans.forEach((p, i) => p.name = 'ABC'[i]); S.active = Math.min(S.active, S.plans.length - 1); }
       else S.active = +v;
-      renderPlan();
+      renderPlan(); refocus(`[data-plan="${S.active}"]`);
     };
   }
   function drawOdds(est, lane, mk, iv) {
@@ -585,7 +748,7 @@ export function createStudio(host) {
     const narrow = $('stOdds').clientWidth < 520;   // phones get a narrower drawing so labels stay readable
     const max = Math.min(1, Math.max(.1, ...R.map(r => r.n === 0 ? 0 : (r.hi ?? r.rate ?? 0))) * 1.12), W = narrow ? Math.max(260, Math.floor($('stOdds').clientWidth)) : 640, rowH = 48, m = narrow ? { l: 92, r: 96 } : { l: 175, r: 165 }, H = R.length * rowH + 26;
     const X = v => m.l + v / max * (W - m.l - m.r);
-    let s = `<svg viewBox="0 0 ${W} ${H}">`;
+    let s = svgOpen(W, H, chart('odds') + '. ' + R.map(r => `${r.lab} ${r.n === 0 ? tx('样本不足', 'no sample') : pc(r.rate)}${r.lo == null || !r.n ? '' : ` (${pc(r.lo)}–${pc(r.hi)}), ${r.hits}/${r.n}`}`).join('. '));
     for (let v = 0; v <= max + 1e-9; v += max > .5 ? .2 : max > .25 ? .1 : .05) s += `<line x1="${X(v)}" x2="${X(v)}" y1="0" y2="${H - 20}" stroke="var(--grid)"/><text x="${X(v)}" y="${H - 4}" text-anchor="middle">${(v * 100).toFixed(0)}%</text>`;
     R.forEach((r, i) => {
       const y = i * rowH + rowH / 2;
@@ -609,15 +772,19 @@ export function createStudio(host) {
       if (!est[a].n || !est[o].n) return tx(`在 ${lane} 里，方案 ${A.name} 或 ${O.name} 没有可比的历史游戏，无法比较。`, `In ${lane}, Plan ${A.name} or ${O.name} has no comparable past games, so they cannot be compared.`);
       if (A.price === O.price && A.lt === O.lt) return tx(`在 ${lane} 里，方案 ${A.name} 和 ${O.name} 落在同一组历史游戏里，数据分不出差别。`, `In ${lane}, Plans ${A.name} and ${O.name} fall into the same group of past games, so the data cannot tell them apart.`);
       const d = est[a].rate - est[o].rate, [lo, hi] = DB.interval(boot, x => x[a + 1] - x[o + 1]), sure = lo > 0 || hi < 0;
-      const win = d >= 0 ? A.name : O.name, warn = est[a].n < SPARSE || est[o].n < SPARSE ? tx('（有一个方案可比的游戏少于 30 款，结论要打折扣）', ' (one plan has fewer than 30 comparable games, so treat this with care)') : '';
-      return sure ? tx(`<b>在 ${lane} 里，方案 ${win} 更好。</b>${A.name} − ${O.name} = <b>${pp(d)} 个百分点</b>（95% 区间 ${pp(lo)} 到 ${pp(hi)}）${warn}。`, `<b>For ${lane}, Plan ${win} looks better.</b> ${A.name} − ${O.name} = <b>${pp(d)} points</b> (95% range ${pp(lo)} to ${pp(hi)})${warn}.`)
-        : tx(`<b>在 ${lane} 里，${A.name} 和 ${O.name} 分不出高下。</b>${A.name} − ${O.name} = ${pp(d)} 个百分点，但 95% 区间（${pp(lo)} 到 ${pp(hi)}）跨过了 0${warn}。`, `<b>In ${lane}, no clear winner between ${A.name} and ${O.name}.</b> ${A.name} − ${O.name} = ${pp(d)} points, but the 95% range (${pp(lo)} to ${pp(hi)}) includes zero${warn}.`);
+      const win = d >= 0 ? A.name : O.name;
+      const verdict = sure ? tx(`方案 ${win} 的估计成功率更高`, `Plan ${win} has the higher estimate`)
+        : tx('差异不明确', 'No clear difference');
+      const warn = est[a].n < SPARSE || est[o].n < SPARSE ? tx('（有方案不足 30 款）', ' (under 30 games in one plan)') : '';
+      return chartHelp(`<b>${A.name} − ${O.name} · ${pp(d)} ${tx('个百分点', 'percentage points')}</b> · ${verdict}${warn}${tx('。', '.')}`,
+        `<p>${tx(`成功率差值的 95% 区间为 ${pp(lo)} 到 ${pp(hi)} 个百分点，${sure ? '不包含' : '包含'} 0。`,
+          `The 95% interval (${pp(lo)} to ${pp(hi)} points) ${sure ? 'excludes' : 'includes'} zero.`)}</p>`);
     }).map(t => `<div>${t}</div>`).join('');
   }
   function drawTiers(id, title, B, cur) {
     const W = fitW($(id), 300, 240), H = 180, m = { l: 6, r: 6, t: 26, b: 34 }, n = B.length, step = (W - m.l - m.r) / n;
     const max = Math.max(.1, ...B.filter(b => b.n >= SPARSE).map(b => b.hi), ...B.map(b => b.rate || 0)) * 1.08, Y = v => H - m.b - Math.min(v, max) / max * (H - m.t - m.b);
-    let s = `<svg viewBox="0 0 ${W} ${H}"><text x="${m.l}" y="12" class="lbl">${title}</text>`;
+    let s = svgOpen(W, H, title + '. ' + B.map(b => `${b.t} ${b.n < 10 ? tx('样本不足', 'too few') : pc(b.rate)}, n ${b.n}`).join('. ')) + `<text x="${m.l}" y="12" class="lbl">${title}</text>`;
     B.forEach((b, j) => {
       const x = m.l + j * step + step * .16, bw = step * .68, thin = b.n < SPARSE, on = j === cur, col = on ? PLAN_COL[S.active] : 'var(--seq1)';
       if (b.rate != null && b.n >= 10) {   // under 10 games the estimate is mostly the lane prior
@@ -638,7 +805,8 @@ export function createStudio(host) {
     const lane = esc(comboName());
     if (bp) parts.push(tx(`在 ${lane} 里，定价 <b>${bp.t}</b>（语言数相同）的游戏，成功率估计为 <b>${pc(bp.rate)}</b>，比方案 ${pl.name} 高 ${pts(bp.rate - cur.rate)} 个百分点（95% 区间 +${pts(bp.dlo)} 到 +${pts(bp.dhi)}）。`, `${lane} games priced <b>${bp.t}</b> (same number of languages) succeed an estimated <b>${pc(bp.rate)}</b> of the time, ${pts(bp.rate - cur.rate)} points above Plan ${pl.name} (95% range +${pts(bp.dlo)} to +${pts(bp.dhi)}).`));
     if (bl) parts.push(tx(`在 ${lane} 里，支持 <b>${bl.t}</b>（价格档相同）的游戏，成功率估计为 <b>${pc(bl.rate)}</b>，比方案 ${pl.name} 高 ${pts(bl.rate - cur.rate)} 个百分点（95% 区间 +${pts(bl.dlo)} 到 +${pts(bl.dhi)}）。`, `${lane} games supporting <b>${bl.t}</b> (same price tier) succeed an estimated <b>${pc(bl.rate)}</b> of the time, ${pts(bl.rate - cur.rate)} points above Plan ${pl.name} (95% range +${pts(bl.dlo)} to +${pts(bl.dhi)}).`));
-    el.innerHTML = parts.length ? `<b>${tx('同类游戏里观察到：', 'Seen among similar games:')}</b> ${parts.join(' ')} <span class="muted">${tx('这是相关关系，不是改了就会达到：定价更高、语言更多的游戏通常预算也更大。', 'This is an association, not a promise: pricier, more localised games also tend to have bigger budgets.')}</span>`
+    el.innerHTML = parts.length ? chartHelp(tx('部分档位的历史成功率较高。', 'Some tiers have higher historical success rates.'),
+      `<p>${parts.join(' ')}</p><p>${tx('预算较大的游戏往往定价更高、支持的语言更多。这些差异不能预测更改方案后的结果。', 'Larger budgets can support higher prices and more languages. These comparisons cannot predict the result of changing your plan.')}</p>`)
       : tx(`在 ${lane} 里，单改价格或语言数，都没有哪一档能在 95% 区间内明显好过方案 ${pl.name}。`, `In ${lane}, no single change of price or languages clearly beats Plan ${pl.name} within its 95% range.`);
   }
   function drawSimilar(rows, pl) {
@@ -748,7 +916,7 @@ export function createStudio(host) {
     const cw = ($('stWhy') || document.body).clientWidth, narrow = cw < 560, W = Math.round(Math.max(260, Math.min(760, narrow ? cw - 30 : cw - 360))), H = 66, m = { l: 10, r: 10 };   // drawn near 1:1 so text stays body-sized
     const tf = v => sc.log ? Math.log10(Math.max(v, 0) + 1) : v, A = tf(sc.a), B2 = tf(sc.b);
     const X = v => m.l + (Math.min(Math.max(tf(v), A), B2) - A) / (B2 - A) * (W - m.l - m.r);
-    let g = `<svg viewBox="0 0 ${W} ${H}" class="st-dsvg" role="img" aria-label="${esc(label)}"><line x1="${m.l}" x2="${W - m.r}" y1="${H - 16}" y2="${H - 16}" stroke="var(--grid)"/>`;
+    let g = `<svg viewBox="0 0 ${W} ${H}" class="st-dsvg" role="img" aria-label="${esc(label)} · ${esc([a,b].map(p => p.short + ' ' + (p.v == null ? tx('没有数据', 'no data') : fmtv(p.v))).join(', '))}"><line x1="${m.l}" x2="${W - m.r}" y1="${H - 16}" y2="${H - 16}" stroke="var(--grid)"/>`;
     const ticks = narrow && sc.ticksN ? sc.ticksN : sc.ticks;
     ticks.forEach((t, k) => g += `<line x1="${X(t)}" x2="${X(t)}" y1="${H - 19}" y2="${H - 13}" stroke="var(--axis)"/><text x="${X(t)}" y="${H - 2}" text-anchor="${k === 0 ? 'start' : k === ticks.length - 1 ? 'end' : 'middle'}">${(sc.tf || fmtv)(t)}${k === ticks.length - 1 && sc.plus ? '+' : ''}</text>`);
     if (a.v != null && b.v != null) g += `<line x1="${X(a.v)}" x2="${X(b.v)}" y1="14" y2="34" stroke="var(--muted)" stroke-dasharray="2 3"/>`;
@@ -811,7 +979,7 @@ export function createStudio(host) {
     el.innerHTML = `<div class="st-whyp" style="--pc:${PICK_COL[i]}"><div><div class="st-game">${coverHtml(g)}<span class="st-num">${i + 1}</span></div>
         <a class="st-store-link" href="https://store.steampowered.com/app/${g.appid}/" target="_blank" rel="noopener">${tx('在 Steam 查看 ↗', 'View on Steam ↗')}</a></div>
       <div class="st-whyb"><h3 class="st-whyh">${esc(g.n)}</h3>
-        <p class="cap" style="margin:0 0 6px">${lead}</p>
+        ${chartHelp(`<strong>${chart('picks')}</strong>`, `<p>${lead}</p><p>${tx('空心圆是参考值，实心圆是推荐游戏。每一行越往右数值越高，各行刻度不同。','The open circle is the reference and the filled circle is the pick. Values increase to the right. Each row uses its own scale.')}</p>`)}
         <div class="st-dleg"><span><i class="o"></i>${esc(ref.n)}</span><span><i style="background:${PICK_COL[i]}"></i>${esc(g.n)}</span></div>
         ${parts.join('')}</div></div>`;
   }
@@ -826,7 +994,7 @@ export function createStudio(host) {
       if (t.dataset.likeGame) { watch.toggle('games', +t.dataset.likeGame); const b = root.querySelector(`[data-like-game="${t.dataset.likeGame}"]`); if (b) b.focus({ preventScroll: true }); return; }
       if (t.dataset.unptag) { S.ptags = S.ptags.filter(x => x !== t.dataset.unptag); render(); return; }
       if (t.dataset.unseed) { S.seeds = S.seeds.filter(r => r !== +t.dataset.unseed); render(); const q = $('stQ'); if (q) q.focus(); return; }
-      else if (t.dataset.dim) { const k = t.dataset.dim; S.dims[k] = !S.dims[k]; render(); const b = root.querySelector(`[data-dim="${k}"]`); if (b) b.focus(); return; }
+      else if (t.dataset.dim) { const k = t.dataset.dim; S.dims[k] = !S.dims[k]; render(); const b = root.querySelector(`[data-dim="${k}"]`); if (b) b.focus({ preventScroll: true }); return; }
       else if (t.dataset.pick) { S.pick = +t.dataset.pick; renderPlayerPick(); return; }
       else if (t.dataset.example) S.seeds = [413150, 367520].map(rowOfAppid).filter(r => r != null);
       else if (t.dataset.seed) { addSeed(+t.dataset.seed); render(); const q = $('stQ'); if (q) q.focus(); return; }
@@ -847,11 +1015,11 @@ export function createStudio(host) {
   }
   const togglePtag = t => { S.ptags = S.ptags.includes(t) ? S.ptags.filter(x => x !== t) : [...S.ptags, t]; };
   const addSeed = r => { if (!S.seeds.includes(r)) { if (S.seeds.length >= 5) S.seeds[4] = r; else S.seeds.push(r); } };   // five at most: the last gives way
-  // A card dropped on step 1. In Find a game joins its games (the fifth is replaced when full) and a tag its tags;
+  // A card dropped on the current selection. In Find a game joins its games (the fifth is replaced when full) and a tag its tags;
   // in Plan a tag joins the combo and a game becomes the benchmark.
   function useDropped(spec) {
     const [k, id] = spec.split(/:(.*)/s), plan = S.mode !== 'player';
-    if (k === 'games') { const r = rowOfAppid(id); if (r == null) return; if (plan) S.bench = r; else addSeed(r); }
+    if (k === 'games') { const r = rowOfAppid(id); if (r == null) return; if (plan) { S.bench = r; S.view = 'lane'; } else addSeed(r); }
     else if (k === 'tags' && (plan ? DB.tags.includes(id) : DB_TAG_OK(id))) { const list = plan ? S.combo : S.ptags; if (!list.includes(id)) list.push(id); }
     else return;
     try { localStorage.setItem('city-dragged', '1'); } catch (err) {}
@@ -865,7 +1033,7 @@ export function createStudio(host) {
   }
 
   // ---------- charts ----------
-  const svgOpen = (W, H) => `<svg viewBox="0 0 ${W} ${H}" role="img">`;
+  const svgOpen = (W, H, title, role = 'img') => `<svg viewBox="0 0 ${W} ${H}" role="${role}" aria-label="${esc(title)}">`;
   // a chart designed W0 wide is redrawn at the host's width when the host is narrower, instead of being scaled down
   const fitW = (hostEl, W0, min = 260) => { const cw = hostEl ? hostEl.clientWidth : 0; return cw && cw < W0 ? Math.max(min, Math.floor(cw)) : W0; };
   function drawLaneMap(L) {
@@ -877,7 +1045,7 @@ export function createStudio(host) {
     const x0 = Math.log10(Math.min(...xs) * .7), x1 = Math.log10(Math.max(...xs, .012) * 1.4), yMax = Math.min(8, Math.max(2, ...ys) * 1.08);
     const X = v => m.l + (Math.log10(Math.max(v, 10 ** x0)) - x0) / (x1 - x0) * (W - m.l - m.r), Y = v => H - m.b - Math.min(v, yMax) / yMax * (H - m.t - m.b);
     const xs1 = X(.01), y1 = Y(1);
-    let s = svgOpen(W, H) + `<rect x="${m.l}" y="${m.t}" width="${Math.max(0, xs1 - m.l)}" height="${y1 - m.t}" fill="var(--zone-blue)"/>
+    let s = svgOpen(W, H, chart('scatter') + tx(`，当前组合为大盘的 ${times(me.ratio)}，用方向键选点`, `. Current combination ${times(me.ratio)} the market. Use arrow keys to browse.`), 'group') + `<rect x="${m.l}" y="${m.t}" width="${Math.max(0, xs1 - m.l)}" height="${y1 - m.t}" fill="var(--zone-blue)"/>
       <rect x="${xs1}" y="${y1}" width="${Math.max(0, W - m.r - xs1)}" height="${H - m.b - y1}" fill="var(--zone-red)"/>
       <text x="${m.l + 8}" y="${m.t + 16}" class="st-zone b">${narrow ? tx('不挤、跑赢', 'Uncrowded, ahead') : tx('不挤、跑赢大盘', 'Uncrowded, beats the market')}</text>
       <text x="${W - m.r - 8}" y="${H - m.b - 8}" text-anchor="end" class="st-zone r">${narrow ? tx('拥挤、落后', 'Crowded, behind') : tx('拥挤、低于大盘', 'Crowded, below the market')}</text>
@@ -906,14 +1074,22 @@ export function createStudio(host) {
       boxes.push(bx);
       labels += `<text x="${right ? bx[0] : bx[2]}" y="${cy + 4}" text-anchor="${right ? 'start' : 'end'}" class="lbl halo">+ ${esc(tagLabel(p.tag))}</text>`;
     }
-    for (const p of pts) s += `<circle class="st-dot" data-add="${esc(p.tag)}" data-tip="${esc(p.tag)}" cx="${X(p.lastShare)}" cy="${Y(p.ratio)}" r="${r(p.n)}" fill="${tagColor(p.tag)}" fill-opacity=".5" stroke="${tagColor(p.tag)}" opacity=".9"/>`;
+    for (const p of pts) s += `<circle class="st-dot" role="button" tabindex="-1" aria-label="${tx('加入', 'Add')} ${esc(tagLabel(p.tag))}, ${esc(moveTip(p, me.ratio))}" data-add="${esc(p.tag)}" data-tip="${esc(p.tag)}" cx="${X(p.lastShare)}" cy="${Y(p.ratio)}" r="${r(p.n)}" fill="${tagColor(p.tag)}" fill-opacity=".5" stroke="${tagColor(p.tag)}" opacity=".9"/>`;
     s += labels;
     s += `<circle cx="${mx}" cy="${my}" r="${mr}" fill="none" stroke="var(--ink)" stroke-width="2.5"/><circle cx="${mx}" cy="${my}" r="3" fill="var(--ink)"/>
       <text x="${labelX}" y="${labelY}" text-anchor="middle" class="lbl halo" style="font-size:12.5px">${tx('当前组合', 'Current combo')}</text></svg>`;
     const hostEl = $('stMap'); hostEl.innerHTML = s;
     const by = new Map(pts.map(p => [p.tag, p]));
-    hostEl.onmousemove = e => { const t = e.target.dataset && e.target.dataset.tip; if (!t) return hideTip(); const p = by.get(t);
-      showTip(e, `<b>${esc(comboName())} + ${esc(tagLabel(t))}</b>${row(tx('游戏数', 'Games'), fmt(p.n))}${row(tx('vs 大盘', 'vs market'), `${times(p.ratio)} (${times(p.lo)}–${times(p.hi)})`)}${row(tx('2024 新作', '2024 releases'), `${fmt(p.last)} · ${pc(p.lastShare, 2)}`)}${note(tx('点击加入组合', 'Click to add to the combo'))}`); };
+    const svg = hostEl.querySelector('svg');
+    enablePlotKeys(svg, '.st-dot');
+    svg.addEventListener('focusin', e => {
+      const r = e.target.getBoundingClientRect();
+      showPoint({target: e.target, clientX: r.right, clientY: r.top});
+    });
+    svg.addEventListener('focusout', hideTip);
+    const showPoint = e => { const t = e.target.dataset && e.target.dataset.tip; if (!t) return hideTip(); const p = by.get(t);
+      showTip(e, `<b>${esc(comboName())} + ${esc(tagLabel(t))}</b>${row(tx('当前组合', 'Current combo'), times(me.ratio))}${row(tx('游戏数', 'Games'), fmt(p.n))}${row(tx('vs 大盘', 'vs market'), `${times(p.ratio)} (${times(p.lo)}–${times(p.hi)})`)}${row(tx('2024 新作', '2024 releases'), `${fmt(p.last)} · ${pc(p.lastShare, 2)}`)}${note(tx('点击加入组合', 'Click to add to the combo'))}`); };
+    hostEl.onmousemove = showPoint;
     hostEl.onmouseleave = hideTip;
   }
   function drawTrend(L) {
@@ -922,7 +1098,7 @@ export function createStudio(host) {
     const step = (W - m.l - m.r) / n, X = i => m.l + step * (i + .5);
     const sMax = Math.max(...ys.map(y => y.share)) * 1.15 || 1, YS = v => top0 + hTop - v / sMax * hTop;
     const rMax = Math.min(8, Math.max(2, ...ys.map(y => Math.min(y.hi || 0, 3 * (L.all.ratio || 1)))) * 1.05), YR = v => bot0 + hBot - Math.min(v, rMax) / rMax * hBot;
-    let s = svgOpen(W, H) + `<text x="${m.l - 6}" y="${top0 + 4}" class="note" text-anchor="start" dx="6">${tx('新作占比', 'share of new releases')}</text>`;
+    let s = svgOpen(W, H, chart('trend') + tx('，年份、新作占比、成功率相对大盘倍数。', '. Year, share of releases, success relative to market. ') + ys.map(y => `${y.y} · ${pc(y.share, 2)} · ${times(y.ratio)}`).join(', ')) + `<text x="${m.l - 6}" y="${top0 + 4}" class="note" text-anchor="start" dx="6">${tx('新作占比', 'share of new releases')}</text>`;
     ys.forEach((y, i) => { const x = X(i), bw = step * .56, h = top0 + hTop - YS(y.share);
       s += `<rect x="${x - bw / 2}" y="${YS(y.share)}" width="${bw}" height="${Math.max(0, h)}" rx="2" fill="var(--s1)" fill-opacity="${.3 + .6 * i / (n - 1)}" data-i="${i}"/>`;
       if (i === 0 || i === n - 1) s += `<text x="${x}" y="${YS(y.share) - 6}" text-anchor="middle" class="lbl">${pc(y.share, 2)}</text>`; });
@@ -955,8 +1131,8 @@ export function createStudio(host) {
         <rect x="0" y="4" width="${X(c.ratio)}" height="6" rx="3" fill="${tagColor(c.tag)}"/>
         <rect x="${X(P) - .4}" y="0" width=".8" height="14" fill="var(--ink)"/><rect x="${X(1) - .3}" y="1" width=".6" height="12" fill="var(--ink2)" opacity=".6"/></svg>`; };
     const rel = c => { const v = c.ratio / P; return `<span class="${v >= 1 ? 'st-up' : 'st-down'}">${v >= 1 ? '+' : '−'}${Math.abs((v - 1) * 100).toFixed(0)}%</span>`; };
-    const rowH = c => `<div class="row-h"><div class="c"><button class="add" type="button" data-add="${esc(c.tag)}" aria-label="${tx('加入', 'Add')} ${esc(c.tag)}">+</button></div>
-      <div class="c nm" title="${esc(c.tag)}"><i style="background:${tagColor(c.tag)}"></i>${esc(c.tag)}</div><div class="c num">${fmt(c.n)}</div>
+    const rowH = c => `<div class="row-h"><div class="c"><button class="add" type="button" data-add="${esc(c.tag)}" aria-label="${tx('加入', 'Add')} ${esc(tagLabel(c.tag))}">+</button></div>
+      <div class="c nm" title="${esc(c.tag)}"><i style="background:${tagColor(c.tag)}"></i>${esc(tagLabel(c.tag))}</div><div class="c num">${fmt(c.n)}</div>
       <div class="c c-bar" style="display:flex;align-items:center;gap:8px"><div style="flex:1">${bar(c)}</div><b style="font-variant-numeric:tabular-nums;width:44px;text-align:right">${times(c.ratio)}</b></div>
       <div class="c num c-rel">${P ? rel(c) : '—'}</div><div class="c num c5">${fmt(c.last)}</div></div>`;
     const head = `<div class="h"></div><div class="h">${tx('当前组合 +', 'Current combo +')}</div><div class="h num">${tx('游戏', 'Games')}</div><div class="h c-bar">${tx('成功率 vs 大盘（细线 = 95% 区间，黑线 = 当前组合）', 'Success vs market (thin line = 95% range, tick = current combo)')}</div><div class="h num c-rel">${tx('vs 当前', 'vs current')}</div><div class="h num c5">${tx('2024 新作', '2024 releases')}</div>`;
@@ -972,8 +1148,8 @@ export function createStudio(host) {
     if (!mktRv) mktRv = Array.prototype.filter.call(DB.all(), inScope).map(r => DB.col.reviews[r]);
     const qs = a => [.5, .75, .9].map(q => GameDB.quantile(a, q));
     const [a50, a75, a90] = qs(rows.map(r => DB.col.reviews[r])), [m50, m75, m90] = qs(mktRv), f = v => v == null ? '—' : fmt(Math.round(v));
-    const spread = tx(`评价数（2018–24 发行）：中位数 <b>${f(a50)}</b> 条，第 75 百分位 <b>${f(a75)}</b> 条，第 90 百分位 <b>${f(a90)}</b> 条。全部有标签的游戏分别是 ${f(m50)}、${f(m75)}、${f(m90)} 条。`,
-      `Reviews (released 2018–24): median <b>${f(a50)}</b>, 75th percentile <b>${f(a75)}</b>, 90th percentile <b>${f(a90)}</b>. For all tagged games: ${f(m50)}, ${f(m75)}, ${f(m90)}.`);
+    const spread = tx(`2018–24 年第 75、90 百分位为 ${f(a75)}、${f(a90)} 条，大盘为 ${f(m75)}、${f(m90)} 条。`,
+      `In 2018–24, the 75th and 90th percentiles were ${f(a75)} and ${f(a90)} here vs. ${f(m75)} and ${f(m90)} market-wide.`);
     const all = DB.cohort(rows, null, k);
     const has = DB.storeCols || {}, groups = [
       [tx('发行方式', 'Publishing'), [[tx('自己发行', 'Self-published'), r => DB.pubType(r) === 1], [tx('有外部发行商', 'Outside publisher'), r => DB.pubType(r) === 2]]],
@@ -993,7 +1169,7 @@ export function createStudio(host) {
       }
     }
     t += `<div class="r all" role="row"><span role="cell"><b>${tx('整条赛道', 'Whole lane')}</b></span><span role="cell" class="num">${fmt(all.n)}</span><span role="cell" class="num">${all.rate == null ? '—' : pc(all.rate)}</span><span role="cell">${all.rate == null ? '' : bar(all) + `<small>${pc(all.lo)}–${pc(all.hi)}</small>`}</span></div></div>`;
-    el.innerHTML = `<p class="st-spread">${spread}</p>${t}${missing ? `<p class="cap">${tx('这份数据缺少部分商店页字段，相应分组没有列出。', 'This data file lacks some store-page fields, so those groups are left out.')}</p>` : ''}`;
+    el.innerHTML = chartHelp(tx(`评价数中位数为 ${f(a50)} 条，大盘为 ${f(m50)} 条。`, `Median reviews are ${f(a50)} here and ${f(m50)} market-wide.`), `<p>${spread}</p>`) + `${t}${missing ? `<p class="cap">${tx('这份数据缺少部分商店页字段，相应分组没有列出。', 'This data file lacks some store-page fields, so those groups are left out.')}</p>` : ''}`;
   }
   function drawGames(L) {
     const d = DB, k = def(), top = Array.from(L.scope).sort((a, b) => d.col.reviews[b] - d.col.reviews[a]).slice(0, 12).map(r => d.game(r));
@@ -1162,15 +1338,14 @@ export function createStudio(host) {
     else if (S.mode === 'player') { if (DB_TAG_OK(id)) togglePtag(id); }
     else { const i = S.combo.indexOf(id); if (i >= 0) S.combo.splice(i, 1); else S.combo.push(id); }
     closeDrawer();
-    if (!S.combo.length) S.view = 'lane';
     rerenderKeepingInput();
   }
   // what a click on each row does here, and which rows are in use, without rebuilding the list (that would drop keyboard focus)
   function markSide() {
     const body = $('lsBody'); if (!body) return;
-    // On step 1 of Find a game or of Plan a game the list's cards can be dragged in (a click does the same, one at a time)
-    const p = S.mode === 'player', intoStep1 = S.open && DB && canDrag.matches && (p || S.view === 'lane');
-    body.querySelectorAll('.ls-card').forEach(li => { const ok = intoStep1 && (li.dataset.t ? (p ? DB_TAG_OK(li.dataset.t) : DB.tags.includes(li.dataset.t)) : rowOfAppid(li.dataset.a) != null);
+    // In Find or Plan the list's cards can be dragged in (a click does the same, one at a time)
+    const p = S.mode === 'player', canDrop = S.open && DB && canDrag.matches;
+    body.querySelectorAll('.ls-card').forEach(li => { const ok = canDrop && (li.dataset.t ? (p ? DB_TAG_OK(li.dataset.t) : DB.tags.includes(li.dataset.t)) : rowOfAppid(li.dataset.a) != null);
       li.draggable = ok; if (ok) li.dataset.dragLike = li.dataset.k; else delete li.dataset.dragLike; });
     if (S.open && DB) {
       const pick = { tags: t => p ? S.ptags.includes(t) : S.combo.includes(t), games: r => p ? S.seeds.includes(r) : S.bench === r };
@@ -1279,8 +1454,73 @@ export function createStudio(host) {
     else { const [pls, act] = parts.slice(3); open(bare ? { view: view || 'lane' } : { view: view || 'lane', sm, plans: pls, active: act, combo: tags ? tags.split('+').map(decodeURIComponent).filter(Boolean) : [] }); }
     return true;
   }
+  // The visual guide can preview a different step or supply missing data.
+  // Keep those previews out of the share link and restore the visitor's work.
+  function beginGuide(explain,scene){
+    if(!DB||!S.open||scene!==S.mode)return;
+    const saved=structuredClone(S),scroll=root.scrollTop,query=$('stQ')?.value,savedPin=ringPin;
+    const activeStep=$('stSteps').querySelector('.on')?.dataset.v;
+    let example=false;
+    hideTip();
+    previewing=explain;
+    function demo(){
+      example=true;previewing=true;
+      if(scene==='dev'){
+        S.combo=DEFAULT_COMBO.slice();
+        S.sm='r';
+      }else{
+        S.seeds=[413150,367520].map(rowOfAppid).filter(r=>r!=null);
+        S.ptags=[];S.dims={tags:true,rating:true,price:true,gems:false,liked:false};
+      }
+      render();
+    }
+    return {
+      prepare(step){
+        $('stSugg')?.classList.remove('open');
+        if(scene==='dev'){
+          const view=step==='pinned'?'start':step;
+          if(S.view!==view){
+            S.view=view;
+            if(view!=='start'&&!S.combo.length)demo();
+            else render();
+          }
+          if(step==='pinned'&&!ringPin){
+            // Next without a selection previews a card without changing the lane.
+            const shown=ringShown();
+            ringPin=shown.find(it=>it.tag===S.combo[0])?.tag||shown.find(it=>it.tag===DEFAULT_COMBO[0])?.tag||shown[0]?.tag;
+            drawRing();
+          }
+          if(explain&&view==='lane'&&!root.querySelector('#stMap svg'))demo();
+        }else if(step==='picks'){
+          if(!recs.length)demo();
+          // Some preferences produce only text. Show a numerical row too.
+          if(explain&&!root.querySelector('#stWhy .st-dsvg')){
+            S.dims.rating=true;render();
+          }
+        }
+        return example;
+      },
+      finish(restore,completed){
+        hideTip();previewing=false;
+        if(!S.open||S.mode!==scene)return;
+        if(!explain&&!example){
+          // Keep deliberate edits. Skipping should undo automatic page changes.
+          if(completed)return;
+          if(S.view!==saved.view&&(saved.view!=='plan'||S.combo.length)){
+            S.view=saved.view;render(activeStep);
+          }
+          root.scrollTop=scroll;
+          return;
+        }
+        ringPin=savedPin;
+        Object.assign(S,saved);render(activeStep);
+        if($('stQ')&&query)$('stQ').value=query;
+        root.scrollTop=scroll;
+      }
+    };
+  }
   return {
-    open, close, route, setMode, sync: () => syncMode(), isOpen: () => S.open, watch, likeButton, likeMini, toggleLike, syncLikeButtons, ensureDB, db: () => DB, rowOfAppid, startDrag, pickStart, pickMove, pickEnd, refreshLikes: () => drawSide(),
+    beginGuide, open, close, route, setMode, sync: () => syncMode(), isOpen: () => S.open, watch, likeButton, likeMini, toggleLike, syncLikeButtons, ensureDB, db: () => DB, rowOfAppid, startDrag, pickStart, pickMove, pickEnd, refreshLikes: () => drawSide(),
     selection() { markSide(); },
     relang() { chrome(); if (root) { header(); if (S.open && DB) rerenderKeepingInput(); } },
     hide() { close(true); syncMode(true); document.body.classList.remove('side-drawer'); },

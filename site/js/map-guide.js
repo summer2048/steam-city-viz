@@ -1,0 +1,33 @@
+export function mapSteps(explain,t){
+  return explain?[
+    ['.atlas-map-foot .atlas-x',null,t('往右看达标率','Read across for success'),
+      t('越往右，发行后达到 500 条评价的游戏占比越高。这里按发行年份做了校正，让不同年份的类别更可比。','Farther right, more games reach 500 reviews. The rate adjusts for release year so older and newer groups are easier to compare.')],
+    ['.atlas-y',null,t('往上看竞争趋势','Read up for competition'),
+      t('在这个标签 2018–2024 年的新作中，2022–2024 年发行的占比越高，位置越靠上，说明近年加入的新作越多、竞争越激烈。拖动时间轴不会改变这两个坐标。','Higher tags have a larger share of 2018–2024 releases from 2022–2024: more new games have joined lately, so competition is rising. Both coordinates stay fixed as time moves.')],
+    ['.atlas-viewport','block',t('一片亮起来的街坊','A highlighted block'),
+      t('一座建筑代表一个标签。金色边界里是同一街坊。它们的达标率和新作占比通常相近，玩法可以很不一样。','Each building is a tag. The gold boundary groups neighbors with similar success rates and recent shares. Their gameplay can differ.')],
+    ['.atlas-viewport','links',t('白线连接哪些类别？','What do the white lines connect?'),
+      t('白线通向经常和选中标签出现在同一款游戏里的类别。右侧关联标签列表按共有游戏占两类并集的比例排序。','White lines lead to tags that often appear on the same games. The related list ranks them by shared games divided by all games in either tag.')],
+    ['.atlas-modes',null,t('大小代表什么？','What does size mean?'),
+      t('「新作数排名升降」把 285 个标签按当年新作数排名，再与 2018 年的名次比较。橙色 ↑ 表示排名上升，蓝色 ↓ 表示下降，数字是变动名次。切到「新作数」后，越大代表当年新作越多，标签后面显示当年新作数。','Release rank change ranks all 285 tags by that year’s releases and compares each with its 2018 place. Orange ↑ and blue ↓ show places gained and lost. In Releases, larger means more games that year, and each label shows the count.')],
+    ['.atlas-years',null,t('读时间轴和柱高','Read the timeline'),
+      t('柱高是当年发行数。选中标签时只统计该类别，回到全城后按游戏去重。≈ 表示年份之间的估算。建筑地图的昼夜也跟随时间变化。打开街坊或建筑后，侧栏的标签排名图会随播放换位：左低右高、斜率越大的标签机会越大。','Bars count releases for the selected tag, or distinct games citywide. ≈ marks estimates between years. The city moves from sunrise to night as the years pass. With a block or building open, the tag rank chart beside the map reorders as it plays: the steeper a tag climbs from low left to high right, the bigger its chance.')],
+  ]:[
+    ['.atlas-examples [data-do="block"]','overview',t('先放大一个街坊','Zoom into a block'),
+      t('点高亮按钮试逛农场模拟所在的街坊。也可以点地图上建筑之间的地面。拖动平移，用滚轮或双指缩放。','Try the highlighted block near Farming Sim, or select the ground between buildings. Drag to pan. Scroll or pinch to zoom.'),'[data-do="block"]'],
+    ['.atlas-viewport','block',t('选一座建筑','Choose a building'),
+      t('点亮起的建筑或它的名称进馆。也可以点街坊列表里的标签，或用搜索框找类别。','Tap a highlighted building or its name. You can also pick a tag in the block list or search by name.'),'[data-tag]'],
+    ['.atlas-tag-card [data-like]','tag',t('收藏整个类别','Save a tag'),
+      t('点 ♡ 把这个类别加入「我喜欢的」。已收藏的 ♥ 再点会取消。只想看看就选下一步。','Tap ♡ to save the tag. Tapping ♥ removes it. Choose Next to leave your likes unchanged.'),'.atlas-tag-card [data-like]'],
+    ['.atlas-relations','tag',t('找两类共有的游戏','Find games with both tags'),
+      t('点列表里的关联标签名称，或点地图上的白线，封面墙会只显示同时带两个标签的游戏。↗ 会跳到另一座展馆。','Choose a related tag name or a white line to filter the covers to games with both tags. ↗ opens the other pavilion.'),'[data-related]'],
+    ['.atlas-covers','covers',t('打开一款游戏','Open a game'),
+      t('点一张封面看详情。封面上方可以按评价数、价格、游玩时长等调整封面大小。','Open any cover for details. The options above the covers size them by reviews, price, playtime and more.'),'[data-game]'],
+    ['.atlas-game-cols [data-like]','game',t('收藏单款游戏','Save one game'),
+      t('点 ♡ 单独收藏这款游戏。之后可以在「找游戏」里用它找相似作品。也可以跳过。','Save this game with ♡ and use it in Find for similar games. Skip this step to leave your likes unchanged.'),'.atlas-game-cols [data-like]'],
+    ['.atlas-years',null,t('拖动年份试试看','Explore the years'),
+      t('选一个年份，或拖动滑块观察大小变化。播放键让时间连续流动。下方可切换「新作数排名升降」和「新作数」。','Pick a year or drag the slider. Play moves through time continuously. Compare Release rank change and Releases below.'),'.atlas-ticks button'],
+    ['#jump',null,t('带着收藏继续探索','Use your likes'),
+      t('选「做游戏」比较标签组合，或「找游戏」获取推荐。也可以结束引导，继续逛地图。','Choose Plan to compare tag combinations or Find for recommendations. Finish to keep exploring this map.')],
+  ];
+}

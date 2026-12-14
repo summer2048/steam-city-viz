@@ -37,7 +37,7 @@ export const L = {
       [2014, 'The floodgates open', `In 2014, <b>${d.c2014}</b> games went up at once — ${d.x2014}× the year before. The town became a city.`],
       [2017, 'The city booms. The lights do not.', `Of everything built in 2018, only <b>${d.p2018}%</b> of the windows are lit. The further you go, the darker it gets.`],
       [2021, 'Skyscrapers, mostly dark', `2024: <b>${d.c2024}</b> new games. Only <b>${d.p2024}%</b> ever collected 10 reviews.`],
-      [9999, `A city of ${d.total} games`, `Only <b>${d.litAll}%</b> of its windows are lit; the golden 1% take <b>${d.goldShare}%</b> of all the attention.<small>Newer games have had less time to collect reviews, and the dataset has no review counts at all for games released after May 2025, so the far right is darker than the real city. 2026 is still being built: the scaffolding shows where it is heading if January's pace holds, about ${d.est} games.</small>`],
+      [9999, `A city of ${d.total} games`, `Only <b>${d.litAll}%</b> of its windows are lit. The golden 1% take <b>${d.goldShare}%</b> of all the attention.`, 'Reviews stop in May 2025.', `Newer games have had less time to collect reviews, and the dataset has no review counts at all for games released after May 2025, so the far right is darker than the real city. 2026 is still being built: the scaffolding shows where it is heading if January's pace holds, about ${d.est} games.`],
     ],
   },
   zh: {
@@ -60,7 +60,7 @@ export const L = {
       [2014, '闸门打开', `2014 年一口气盖起 <b>${d.c2014}</b> 款，是前一年的 ${d.x2014} 倍。小镇变成了城市。`],
       [2017, '城市疯长，灯却没跟上', `2018 年的新楼里，只有 <b>${d.p2018}%</b> 的窗亮着。越往后，暗窗越多。`],
       [2021, '摩天楼，黑着大半', `2024 年：<b>${d.c2024}</b> 款新游戏，只有 <b>${d.p2024}%</b> 收到过 10 条以上的评论。`],
-      [9999, `${d.total} 款游戏的不夜城`, `整座城只有 <b>${d.litAll}%</b> 的窗亮着灯；金色的那 1%，拿走了 <b>${d.goldShare}%</b> 的目光。<small>越新的游戏积累评论的时间越短，而且数据集没有采集 2025 年 5 月之后发售游戏的评论数，所以最右边比真实情况更暗。2026 年还在建造中：脚手架搭到了按 1 月的速度全年会达到的高度，约 ${d.est} 款。</small>`],
+      [9999, `${d.total} 款游戏的不夜城`, `整座城只有 <b>${d.litAll}%</b> 的窗亮着灯；金色的那 1%，拿走了 <b>${d.goldShare}%</b> 的目光。`, '评论数据截至 2025 年 5 月。', `越新的游戏积累评论的时间越短，而且数据集没有采集 2025 年 5 月之后发售游戏的评论数，所以最右边比真实情况更暗。2026 年还在建造中：脚手架搭到了按 1 月的速度全年会达到的高度，约 ${d.est} 款。`],
     ],
   },
 };

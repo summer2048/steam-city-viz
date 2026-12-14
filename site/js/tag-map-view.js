@@ -1,6 +1,6 @@
 // One orthographic camera serves every zoom level. Survey pins and buildings have separate positions.
 import {cityLife,paintAnimal,rasterSheet,panLayer} from './tag-life.js?v=cadence-41';
-import {annualValue,annualText} from './tag-time.js?v=cadence-41';
+import {annualValue,annualText,rankChange,rankArrow,releaseStories,storyLead} from './tag-time.js?v=labels-70';
 import {routePainter} from './tag-routes.js?v=cadence-41';
 import {createTerrain} from './tag-terrain.js';
 const BASE = 'data/tag-atlas/';
@@ -21,10 +21,12 @@ export function createMapView(canvas, atlas, nav, annual, callbacks) {
   function site(id,cell,z=0,tag=null,scale=1,block=tag?.block){
     const [x,y]=project(cell);return {id,tag,scale,block,depth:y,pos:[x,y-z]};
   }
-  // Give every building the same logarithmic size scale, independent of the
-  // original illustration dimensions. The minimum keeps small tags clickable.
+  // Equal area at the baseline. Bound large swings to preserve clickable
+  // footprints and keep the biggest risers within the illustrated streets.
+  let byRank=true;
+  const rankSpan=delta=>280+155*Math.tanh(delta/50);
   const peak=Math.max(...Object.values(annual.releases).flat());
-  const span=n=>145+375*Math.log1p(n/140)/Math.log1p(peak/140);
+  const countSpan=n=>145+375*Math.log1p(n/140)/Math.log1p(peak/140);
   const buildings = tags.map(tag => {
     const obj=site(tag.id,tag.cell,tag.z,tag),sp=sprites[tag.id];
     // The survey anchor is near the front door. Cast from inside the footprint,
@@ -33,11 +35,13 @@ export function createMapView(canvas, atlas, nav, annual, callbacks) {
     const size=sp?Math.sqrt(sp.size[0]*sp.size[1]):1;
     obj.baseSize=size;
     obj.releases=annual.releases[tag.id];
+    obj.ranks=annual.ranks[tag.id];
+    obj.maxSpan=Math.max(countSpan(Math.max(...obj.releases)),rankSpan(obj.ranks[0]-Math.min(...obj.ranks)));
     return obj;
   });
   function maxBounds(obj){
     const sp=sprites[obj.id];
-    const k=obj.tag?span(Math.max(...obj.releases))/obj.baseSize:obj.scale;
+    const k=obj.tag?obj.maxSpan/obj.baseSize:obj.scale;
     const x=obj.pos[0]-(sp?.anchor[0]||0)*k,y=obj.pos[1]-(sp?.anchor[1]||0)*k;
     return [x,y,x+(sp?.size[0]||0)*k,y+(sp?.size[1]||0)*k];
   }
@@ -107,8 +111,10 @@ export function createMapView(canvas, atlas, nav, annual, callbacks) {
   const extrema = [buildings.reduce((a,b) => a.tag.rate<b.tag.rate?a:b), buildings.reduce((a,b) => a.tag.rate>b.tag.rate?a:b)];
   // Cluster nearby survey sites at overview scale, independent of the camera's pan.
   const ranked=[...buildings].sort((a,b)=>b.tag.count-a.tag.count);
-  const major=atlas.majorTags.map(id=>feature.get(id));
-  const bySize=ranked.filter(b=>!extrema.includes(b)&&!major.includes(b));
+  // The city view names only the two success landmarks and six release stories (see releaseStories), the same in both
+  // size modes and throughout playback, and they never fold into a cluster.
+  const stories=new Map(releaseStories(annual,new Set(extrema.map(b=>b.id))).map(story=>[story.id,story]));
+  const bySize=ranked.filter(b=>!extrema.includes(b)&&!stories.has(b.id));
   function clusters(rx,ry){
     const leaders=new Map(), grouped=new Set();
     for(const lead of bySize){
@@ -401,6 +407,10 @@ export function createMapView(canvas, atlas, nav, annual, callbacks) {
     const [point,level]=frameTarget(f);moveCamera(point,level);framing=f;
   }
   let yearPosition=-1,targetYear=0;
+  function setRankMode(value){
+    byRank=value;yearPosition=-1;
+    setYear(targetYear);
+  }
   function setYear(position,automatic=false){
     targetYear=position;
     if(yearPosition===position)return;
@@ -414,7 +424,7 @@ export function createMapView(canvas, atlas, nav, annual, callbacks) {
     if(yearPosition===targetYear)return;
     const position=yearPosition=targetYear;
     for(const obj of buildings){
-      obj.span=span(annualValue(obj.releases,position));
+      obj.span=byRank?rankSpan(obj.ranks[0]-annualValue(obj.ranks,position)):countSpan(annualValue(obj.releases,position));
       obj.scale=obj.span/obj.baseSize;
     }
     life.setDay(position/(annual.years.length-1));
@@ -428,7 +438,7 @@ export function createMapView(canvas, atlas, nav, annual, callbacks) {
     }
     // Only settings that change the static scenery belong in the cache key.
     const compact=width<600&&s<.06;
-    const key=[selected,clusterFade,k,veilBlock,...(veilIds||[])].join('|');
+    const key=[byRank,selected,clusterFade,k,veilBlock,...(veilIds||[])].join('|');
     return {opacity,key,detail,compact};
   }
   function geometry(obj) {
@@ -713,7 +723,9 @@ export function createMapView(canvas, atlas, nav, annual, callbacks) {
     let best=null;
     for(const dy of [-h-6,5,-h-33,32,-h-58,56,-h-82,82]){
       for(const dx of [-w/2,5,-w-5,25,-w-25]){
-        const x=clamp(ax+dx,4,width-w-4),y=clamp(ay+dy,3,height-h-3);
+        const x=clamp(ax+dx,4,width-w-4);
+        // Keep the labels clear of Pause and the block exit control.
+        const y=clamp(ay+dy,focusIds||x+w>width-150?43:3,height-h-3);
         const overlap=labels.reduce((n,r)=>n+Math.max(0,Math.min(x+w+margin,r.x+r.w)-Math.max(x-margin,r.x))*Math.max(0,Math.min(y+h+margin,r.y+r.h)-Math.max(y-margin,r.y)),0);
         if(flight&&!overlap)return [x,y];
         const score=overlap*20+Math.hypot(x+w/2-ax,y+h/2-ay)+(y>=ay?13:0);
@@ -725,48 +737,61 @@ export function createMapView(canvas, atlas, nav, annual, callbacks) {
   const tagText=t=>callbacks.isZh()?(t.tagZh||t.tag):t.tag;
   function categoryLabels(s,blockId,clusterFade,previous){
     const near=s>.155,mid=s>.085,compact=width<550;
-    const numbers=new Map((s>=.15?streetMembers.get(blockId)||[]:[]).map((obj,i)=>[obj.id,String(i+1)]));
-    const endpoints=new Map(roads.active().map((route,i)=>[route.id,i+1]));
-    const budget=clamp(Math.floor(width*height/(near?17500:mid?29500:51000)),compact?3:8,near?40:19);
+    const endpoints=new Set(roads.active().map(route=>route.id));
+    // City scale (nothing open, up to 3.6×) names only the stories; closer in, other names fill a budget, without numbers.
+    const city=!focusIds&&zoom<3.6;
+    const budget=city?0:clamp(Math.floor(width*height/(near?17500:mid?29500:51000)),compact?3:8,near?40:19);
     function role(obj){
-      const low=!focusIds&&zoom<2.3?extrema.indexOf(obj):-1;
+      const low=city?extrema.indexOf(obj):-1;
       if(low>=0)return low?'high':'low';
-      if(endpoints.has(obj.id))return 'route';
-      if(clusterFade>.3&&leaders.has(obj.id))return 'cluster';
-      return major.includes(obj)?'major':'category';
+      if(city&&stories.has(obj.id))return 'story';
+      return endpoints.has(obj.id)?'route':'category';
     }
-    const rank={low:0,high:0,route:1,major:2,cluster:3,category:4};
+    const rank={low:0,high:0,story:1,route:1,category:4};
     // Veiled pavilions carry no sign while something is open.
-    const candidates=visible.filter(({obj})=>!focusIds||focusIds.has(obj.id)).map(({obj})=>({obj,role:role(obj)}));
+    const candidates=visible.filter(({obj})=>!focusIds||focusIds.has(obj.id)).map(({obj,box})=>({obj,box,role:role(obj)}));
     candidates.sort((a,b)=>Number(b.obj.id===selected)-Number(a.obj.id===selected)||
       Number(b.obj.id===hover)-Number(a.obj.id===hover)||rank[a.role]-rank[b.role]||
       Number(b.obj.block===blockId)-Number(a.obj.block===blockId)||b.obj.tag.count-a.obj.tag.count);
     let normal=0;
-    for(const {obj,role} of candidates){
+    for(const {obj,box,role} of candidates){
       const id=obj.id,active=id===hover,chosen=id===selected,related=role==='route',inBlock=obj.block===blockId;
-      // At city scale cluster names share the label budget so the skyline stays visible.
-      const important=active||chosen||(role!=='category'&&role!=='cluster');
+      const important=active||chosen||role!=='category';
       if(!important&&normal>=budget)continue;
-      const [left,top,w,h]=geometry(obj),ax=left+w*.5,ay=top+Math.min(8,h*.09);
+      const [left,top,w,h]=box,ax=left+w*.5,ay=top+Math.min(8,h*.09);
       if(ax<3||ax>width-4||ay<5||ay>height-3)continue;
-      let text=tagText(obj.tag),badge=numbers.get(id);
+      // A sign is the tag's name. A muted lead says why a city-scale sign is there, and the number after the name is
+      // that story's own; only the open or pointed tag also carries the size mode's measure.
+      let text=tagText(obj.tag),lead='',delta=0;
       if(role==='high'||role==='low'){
-        const side=role==='high'?local('最高','High'):local('最低','Low');
-        text=side+' · '+(compact?'':text+' ')+obj.tag.rate.toFixed(2)+'%';badge=null;
+        lead=(role==='high'?local('成功率最高','Highest success'):local('成功率最低','Lowest success'))+' · ';
+        text=(compact?'':text+' ')+obj.tag.rate.toFixed(2)+'%';
       }
-      if(related)badge=String(endpoints.get(id));
-      if(role==='cluster')badge='×'+leaders.get(id).length;
-      if(chosen||active)text+=' · '+annualText(obj.releases,yearPosition);
+      const story=role==='story'?stories.get(id):null,total=n=>n.toLocaleString('en-US');
+      if(story&&!active&&!chosen){
+        if(!compact)lead=storyLead(story.kind,local)+' · ';
+        if(story.kind==='rise'||story.kind==='fall')delta=rankChange(obj.ranks,yearPosition);
+        else if(story.kind==='gain'||story.kind==='drop')text+=' '+total(obj.releases[0])+' → '+annualText(obj.releases,yearPosition);
+        else if(!compact)text+=local(' 共 '+total(story.total),' '+total(story.total)+' total');
+      }
+      // The open or pointed tag carries the size mode's measure: the rank change since 2018 as a coloured badge with
+      // its current rank, or the year's releases with the 2018–2024 total.
+      if((active||chosen)&&role!=='high'&&role!=='low'){
+        if(story)lead=storyLead(story.kind,local)+' · ';
+        if(byRank){delta=rankChange(obj.ranks,yearPosition);text+=' · '+(Number.isInteger(yearPosition)?'':'≈')+'#'+(obj.ranks[0]-delta);}
+        else text+=' · '+annualText(obj.releases,yearPosition)+local('（共 '+total(obj.tag.count)+'）',' ('+total(obj.tag.count)+' total)');
+      }
+      const arrow=delta?rankArrow(delta):null;
       const labelScale=chosen?1.2:1;
-      const fontSize=Math.round((near||important&&!compact?12:11)*labelScale);
+      const fontSize=Math.round((near||important&&!compact?13:12)*labelScale);
       g.font='600 '+fontSize+'px system-ui,sans-serif';
-      const prefix=badge?Math.max(19*labelScale,Math.ceil(g.measureText(badge).width)+6*labelScale):0;
-      const bw=Math.ceil(g.measureText(text).width)+12*labelScale+prefix,bh=Math.round((near||important?19:16)*labelScale),margin=near?3:6;
+      const prefix=arrow?Math.max(19*labelScale,Math.ceil(g.measureText(arrow).width)+6*labelScale):0,key=arrow||'',sign=lead+text;
+      const bw=Math.ceil(g.measureText(sign).width)+12*labelScale+prefix,bh=Math.round((near||important?21:18)*labelScale),margin=near?3:6;
       const old=previous.get(id);
-      const stable=old&&old.w===bw&&old.text===text&&old.badge===badge&&Math.abs(old.ax-ax)+Math.abs(old.ay-ay)<.5;
+      const stable=old&&old.w===bw&&old.text===sign&&old.badge===key&&Math.abs(old.ax-ax)+Math.abs(old.ay-ay)<.5;
       let position;
       if(stable&&(active||chosen))position=[old.x,old.y];
-      else if(flight&&old?.w===bw&&old.text===text&&old.badge===badge){
+      else if(flight&&old?.w===bw&&old.text===sign&&old.badge===key){
         const x=old.x+ax-old.ax,y=old.y+ay-old.ay;
         if(x>=4&&x+bw<=width-4&&y>=3&&y+bh<=height-3&&
            !labels.some(r=>x<r.x+r.w+margin&&x+bw+margin>r.x&&y<r.y+r.h+margin&&y+bh+margin>r.y))position=[x,y];
@@ -774,19 +799,23 @@ export function createMapView(canvas, atlas, nav, annual, callbacks) {
       const [x,y]=position||placeLabel(ax,ay,bw,bh,margin);
       if(!important&&(labels.some(r=>x<r.x+r.w+margin&&x+bw+margin>r.x&&y<r.y+r.h+margin&&y+bh+margin>r.y)||
           Math.hypot(ax-x-bw/2,ay-y-bh/2)>(near?85:48)))continue;
-      const focus=active||chosen||traceTarget===id;
+      const focus=active||chosen||traceTarget===id||routeHover===id;
       const fill=chosen?'#533453':active?'#ffebba':role==='low'?'#3e675d':role==='high'?'#895039':
         related?'#fff8e4':inBlock?'#fff5d9':blockId?'rgba(248,246,227,.84)':'rgba(250,247,228,.95)';
       const dark=chosen||(!active&&(role==='low'||role==='high'));
       g.beginPath();g.moveTo(ax,ay);g.lineTo(clamp(ax,x,x+bw),clamp(ay,y,y+bh));
       g.strokeStyle=focus?'#865a32':'#78816a';g.lineWidth=focus?1.4:.8;g.stroke();
       g.beginPath();g.roundRect(x,y,bw,bh,3);g.fillStyle=fill;g.fill();g.stroke();
-      if(badge){
-        g.fillStyle=focus?'#865a32':'#444064';g.beginPath();g.roundRect(x+1,y+1,prefix-1,bh-2,2);g.fill();
-        g.fillStyle='#fff8e4';g.textAlign='center';g.fillText(badge,x+prefix/2,y+bh-4*labelScale);g.textAlign='left';
+      if(arrow){
+        g.fillStyle=delta>0?'#a34621':'#245679';
+        g.beginPath();g.roundRect(x+1,y+1,prefix-1,bh-2,2);g.fill();
+        g.fillStyle='#fff8e4';g.textAlign='center';g.fillText(arrow,x+1+(prefix-1)/2,y+bh-4*labelScale);g.textAlign='left';
       }
-      g.fillStyle=dark?'#fff7df':'#302944';g.fillText(text,x+prefix+6*labelScale,y+bh-4*labelScale);
-      labels.push({item:obj,x,y,w:bw,h:bh,ax,ay,badge,text,relation:related});
+      const tx=x+prefix+6*labelScale,ty=y+bh-4*labelScale;
+      const after=lead?g.measureText(lead).width:0;
+      if(lead){g.fillStyle=dark?'#e8d8b8':'#7d6a55';g.fillText(lead,tx,ty);}
+      g.fillStyle=dark?'#fff7df':'#302944';g.fillText(text,tx+after,ty);
+      labels.push({item:obj,x,y,w:bw,h:bh,ax,ay,badge:key,text:sign,relation:related});
       if(!important)normal++;
     }
   }
@@ -837,7 +866,7 @@ export function createMapView(canvas, atlas, nav, annual, callbacks) {
     selectionNeedsPaint=false;painted=true;
     const veiling=easeVeil();
     g.setTransform(ratio,0,0,ratio,0,0);g.clearRect(0,0,width,height);
-    if(reportedHover!==hover){reportedHover=hover;callbacks.onHover(tagById.get(hover));}
+    if(reportedHover!==hover){reportedHover=hover;callbacks.onHover(tagById.get(hover),lastHint);}
     const s=fit*zoom,travel=Boolean(flight?.clip);
     const focusing=Boolean(focusIds);
     const clusterFade=focusing?0:clamp((2.1-zoom)/.6,0,1);
@@ -851,13 +880,14 @@ export function createMapView(canvas, atlas, nav, annual, callbacks) {
     // Pointing at a block outlines it only while nothing is open; an open block is outlined above the veil.
     if(pointedBlock&&!focusing){
       const path=blockPath(blockById.get(pointedBlock));
-      g.fillStyle='rgba(255,225,153,.12)';g.fill(path);
-      g.strokeStyle='#775b35';g.lineWidth=2.5;g.stroke(path);
+      g.fillStyle='rgba(255,208,109,.25)';g.fill(path);
+      g.strokeStyle='#382242';g.lineWidth=5;g.stroke(path);
+      g.strokeStyle='#ffdc7b';g.lineWidth=2.5;g.stroke(path);
     }
     const decalAlpha=clamp((s-.1)/.12,0,1);
     if(!travel)focusGround(g,screen,width,height,s);
     if(!travel&&s>.1)for(const d of decals)drawObject(d,cover,decalAlpha*veiled(d));
-    if(!travel)roads.draw(g,screen,width,height,s,highlightedBlock||pointedBlock,selected,traceTarget);
+    if(!travel)roads.draw(g,screen,width,height,s,highlightedBlock||pointedBlock,selected,routeHover||traceTarget);
     const previous=new Map(labels.map(sign=>[sign.item.id,sign]));
     visible=[];labels=[];
     // With a group open, its members stay solid; only the pavilion under the pointer clears what stands in front of it.
@@ -956,7 +986,8 @@ export function createMapView(canvas, atlas, nav, annual, callbacks) {
   // Hover intent: what the pointer is over takes effect only once it rests there for a moment, so sweeping the
   // mouse across the map no longer flashes every pavilion, hover card and block peek it passes. Leaving to empty
   // ground has a short grace, so crossing the gap between two neighbours does not blink.
-  const DWELL_TAG=110, DWELL_BLOCK=300, GRACE=140;
+  const DWELL_TAG=75, DWELL_BLOCK=200, GRACE=140;
+  let lastHint=null,routeHover=null;
   let tagTimer=0, blockTimer=0, tagPending=null, blockPending=null, aimPoint=null;
   function aimAt(point){
     const building=hit(point),links=building?[]:roads.linkHits(point,false);
@@ -965,13 +996,19 @@ export function createMapView(canvas, atlas, nav, annual, callbacks) {
     // A veiled pavilion can still be clicked, but pointing at it changes nothing on an open selection.
     const id=focusIds&&!focusIds.has(raw)?null:raw;
     const block=focusIds?null:tagById.get(id)?.block||atBlock(point)?.id||null;
-    return {raw,id,block,cursor:building||id||links.length||lanes.length||block?'pointer':'grab'};
+    const relation=topLabel(point)?.relation;
+    const hint=relation||links.length?local('点白线或编号，查看共有游戏','Click the link or number for shared games'):
+      building===selected&&selected?local('再次点击取消选中','Click again to deselect'):
+      building&&!selected&&zoom<1.92&&leaders.has(building)?local('点击展开相邻标签','Click to expand nearby tags'):
+      !building&&lanes.length?local('点击小路进入展馆','Follow this path to a tag'):
+      !building&&block?local('点击街坊，放大比较相邻类别','Open this block to compare nearby tags'):null;
+    return {raw,id,block,hint,route:relation?raw:links[0]||null,cursor:building||id||links.length||lanes.length||block?'pointer':'grab'};
   }
   function applyTag(aim){
     if(aim.raw!==pointedTag){pointedTag=aim.raw;callbacks.onPoint?.(tagById.get(aim.raw)||null);}
     if(aim.id!==hover){hover=aim.id;request();}
   }
-  function settleHover(){clearTimeout(tagTimer);clearTimeout(blockTimer);tagTimer=blockTimer=0;tagPending=blockPending=null;aimPoint=null;}
+  function settleHover(){lastHint=routeHover=null;clearTimeout(tagTimer);clearTimeout(blockTimer);tagTimer=blockTimer=0;tagPending=blockPending=null;aimPoint=null;}
   function intend(point,aim){
     aimPoint=point;
     const tagKey=aim.raw+'|'+aim.id;
@@ -1004,7 +1041,10 @@ export function createMapView(canvas, atlas, nav, annual, callbacks) {
     if(!contacts.has(e.pointerId)){
       if(e.pointerType==='touch'||flight)return;
       const sign=topLabel(point);hoveredSign=sign?.text?sign:null;
-      const aim=aimAt(point);canvas.style.cursor=aim.cursor;intend(point,aim);return;
+      const aim=aimAt(point);canvas.style.cursor=aim.cursor;
+      if(routeHover!==aim.route){routeHover=aim.route;request();}
+      if(aim.hint!==lastHint){lastHint=aim.hint;callbacks.onHover(tagById.get(aim.raw),lastHint);}
+      intend(point,aim);return;
     }
     contacts.set(e.pointerId,point);
     if(pinch && contacts.size===2){
@@ -1020,7 +1060,7 @@ export function createMapView(canvas, atlas, nav, annual, callbacks) {
     if(!contacts.has(e.pointerId))return;
     const point=fromEvent(e);
     if(!moved && contacts.size===1 && e.type==='pointerup'){
-      const id=hit(point),touch=e.pointerType==='touch';
+      const touch=e.pointerType==='touch',id=hit(point);
       const connections=roads.linkHits(point,touch),lanes=roads.walkHits(point,touch);
       callbacks.onChoices([]);
       if(topLabel(point)?.relation)callbacks.onLink(id);
@@ -1041,14 +1081,19 @@ export function createMapView(canvas, atlas, nav, annual, callbacks) {
     start=contacts.size?{point:[...contacts.values()][0],focus:[...focus]}:null;canvas.style.cursor='grab';request();
   };
   canvas.addEventListener('pointerup',release);canvas.addEventListener('pointercancel',release);
-  canvas.addEventListener('pointerleave',()=>{settleHover();hoveredSign=null;pointBlock(null,true);hover=null;if(pointedTag){pointedTag=null;callbacks.onPoint?.(null);}request();});
+  canvas.addEventListener('pointerleave',()=>{lastHint=routeHover=null;callbacks.onHover(null);settleHover();hoveredSign=null;pointBlock(null,true);hover=null;if(pointedTag){pointedTag=null;callbacks.onPoint?.(null);}request();});
   canvas.addEventListener('keydown',e=>{
     const pan={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];
     if(pan){e.preventDefault();interruptCamera();framing=null;focus=focus.map((v,i)=>v+pan[i]*100/(fit*zoom));constrain();request();}
     if(['+','=','-','Home'].includes(e.key)){e.preventDefault();if(e.key==='Home')reset();else magnify(e.key==='-' ? .75 : 1.35);}
   });
   return {start(){active=true;painted=false;nextGround=0;size();life.start();request();},stop(){active=false;settleHover();cancelFlight();painted=false;life.stop();pointBlock(null);contacts.clear();pinch=null;start=null;hover=null;},request,reset,opening,locate,magnify,
-    setYear,travelling:()=>Boolean(flight),loading:()=>pendingBase.size>0,
+    camera:()=>({focus:[...focus],zoom,framing}),
+    restoreCamera(pose){
+      interruptCamera();size();focus=pose.focus;zoom=pose.zoom;framing=pose.framing;request();
+    },
+    setYear,setRankMode,travelling:()=>Boolean(flight),
+    loading:()=>pendingBase.size>0,
     select(id){
       interruptCamera();framing=null;hoveredSign=null;pointBlock(null);selected=tagById.has(id)?id:null;highlightedBlock=null;hover=null;traceTarget=null;showRouteNames=false;
       // An open pavilion keeps itself and the tags it shares games with; everything else goes under the veil.

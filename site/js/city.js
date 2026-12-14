@@ -1,9 +1,10 @@
+import { chartHelp } from './chart-ui.js?v=2';
 // 蒸汽之城 — part 1: the scroll-driven timeline. Drawing helpers live in draw.js, part 2 in districts.js.
 import { $, lerp, ramp, PAPER_C, CH, WW, WH, GAP, WIN, SS, TOP, CW, INK, L, WASH, blob, buildBlock, clamp, drawBalloon, drawCrane, eraOf, fmt, lamp, lang, makeCloud, makeHills, makePaper, makeRipples, makeSkyline, rline, rng, rpoly, setLang, smooth, tr, tree, wash } from './draw.js';
 import { createDistricts } from './districts.js?v=20261114a';
 import { x } from './explore.js?v=20261114a';
-import { createTagAtlas } from './tag-atlas.js?v=cadence-41';
-import { createGuide } from './guide.js?v=4';
+import { createTagAtlas } from './tag-atlas.js?v=labels-73';
+import { createGuide } from './guide.js?v=22';
 
 // ------------------------------------------------------------ main
 async function main() {
@@ -52,20 +53,58 @@ async function main() {
   let W = 0, H = 0, dpr = 1, pT = 0, p = 0, pPrev = 0, cam = null, mouse = null, goldOnly = false, pinned = null, bal = null;
   const resize = () => { dpr = Math.min(devicePixelRatio || 1, 2); W = innerWidth; H = innerHeight; cv.width = W * dpr; cv.height = H * dpr; };
   addEventListener('resize', resize); resize();
-  const readScroll = () => { const m = document.documentElement.scrollHeight - innerHeight; pT = m > 0 ? clamp(scrollY / m) : 0; };
-  addEventListener('scroll', readScroll, { passive: true }); readScroll(); p = pPrev = pT;
-  addEventListener('pointermove', (e) => { mouse = [e.clientX, e.clientY]; });
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const skylineStop = .97;
+  const P = { rewind0: 0.0171, rewind1: 0.076, built: 0.153, village: 0.2462, build1: 0.8803, full1: 0.9485 };
+  // The first village takes time, not scroll distance. Keep the original
+  // timeline for stage jumps and map the rest of the wheel travel to 2006–26.
+  function scrollToProgress(y) {
+    if (y <= P.rewind1 || y >= P.build1) return y;
+    return lerp(P.village, P.build1, ramp(y, P.rewind1, P.build1));
+  }
+  const maxScroll = () => document.documentElement.scrollHeight - innerHeight;
+  function readScroll() {
+    const m = maxScroll();
+    pT = m > 0 ? scrollToProgress(clamp(scrollY / m)) : 0;
+  }
+  addEventListener('scroll', readScroll, { passive: true });
+  addEventListener('resize', readScroll);
+  readScroll(); p = pPrev = pT;
+  addEventListener('pointermove', (e) => { mouse = [e.clientX, e.clientY]; });
 
-  // ---- story: title -> rewind -> the first act (1997–2005) -> build year by year -> pull back
-  // The first act has a stretch of its own (#scroll is sized for it): the first house rises slowly, then the finished
-  // village holds, its billboard up, before 2006 starts.
-  const P = { rewind0: 0.0171, rewind1: 0.0852, village: 0.2462, build1: 0.8803, full1: 0.9485 };
+  const villageMs = 1000;
+  let villagePending = p <= P.rewind1, holdUntil = 0;
+  function storyProgress(now) {
+    if (reduce) return pT;
+    if (pT <= P.rewind1) {
+      holdUntil = 0;
+      if (p <= P.rewind1) villagePending = true;
+    }
+    if (now < holdUntil) {
+      // Finish the first house, then dwell on it. Further wheel events only
+      // update the destination, never the deadline.
+      const u = 1 - (holdUntil - now) / villageMs;
+      return lerp(P.rewind1, P.village, 1 - (1 - u) ** 3);
+    }
+    const release = holdUntil ? smooth(ramp(now, holdUntil, holdUntil + 220)) : 1;
+    const step = (pT - p) * .085 * release;
+    const next = p + (villagePending ? Math.min(step, .0048) : step);
+    const progress = Math.abs(next - pT) < 1e-5 ? pT : next;
+    if (villagePending && progress > P.rewind1) {
+      villagePending = false;
+      if (pT >= P.village) {
+        holdUntil = now + villageMs;
+        return P.rewind1;
+      }
+    }
+    return progress;
+  }
+
   function story(p) {
     let seg;
     if (p < P.rewind0) seg = N;
     else if (p < P.rewind1) seg = lerp(N, 0.35, smooth(ramp(p, P.rewind0, P.rewind1)));
-    else if (p < P.village) { const u = ramp(p, P.rewind1, P.village); return { k: 0, f: lerp(0.35, 1, smooth(Math.min(1, u / 0.45))), done: false, seg: lerp(0.35, 0.999, Math.min(1, u / 0.45)) }; }
+    else if (p < P.village) { const u = ramp(p, P.rewind1, P.built); return { k: 0, f: lerp(0.35, 1, smooth(u)), done: false, seg: lerp(0.35, 0.999, u) }; }
     else { const u = ramp(p, P.village, P.build1); seg = u < 0.2644 ? lerp(1, 9, u / 0.2644) : lerp(9, N, (u - 0.2644) / 0.7356); } // the town years still linger
     return { k: Math.min(N - 1, Math.floor(seg)), f: seg >= N ? 1 : seg % 1, done: seg >= N, seg };
   }
@@ -168,7 +207,11 @@ async function main() {
     card.classList.remove('on');
     if (i >= 2) { modeTo(jumps[i].dataset.m); return; }
     leaveAtlas(); settle();
-    scrollTo({ top: i ? (document.documentElement.scrollHeight - innerHeight) * 0.97 : 0, behavior: 'instant' });
+    // Explicit stage navigation skips the story pause.
+    scrollTo({ top: i ? maxScroll() * skylineStop : 0, behavior: 'instant' });
+    readScroll();
+    villagePending = false;
+    holdUntil = 0;
   }
   function modeTo(m) {
     card.classList.remove('on');
@@ -182,8 +225,7 @@ async function main() {
     ? scenes.indexOf(document.body.dataset.cityMode || 'map')
     : pT >= P.full1 - 0.01 ? 1 : 0;
   const updateGuide = createGuide(
-    target => jumpTo(scenes.indexOf(target)),
-    () => scenes[currentStop()]
+    () => scenes[currentStop()], tagAtlas
   );
   const stops = () => jumpStops || (jumpStops = jumps.map(b => [b.offsetLeft, b.offsetWidth]));
   addEventListener('resize', remeasureJump);
@@ -275,10 +317,11 @@ async function main() {
     if (mode === 'tags' || tour.open) { requestAnimationFrame(frame); return; }
     if (mode === 'districts') { districts.draw(now); requestAnimationFrame(frame); return; }
     const t = now / 1000;
-    p = reduce ? pT : lerp(p, pT, 0.085); if (Math.abs(p - pT) < 1e-5) p = pT;
+    p = storyProgress(now);
     const vel = p - pPrev; pPrev = p;
     const s = story(p), cur = blocks[s.k], era = eraAt(s.seg), night = clamp((era - 0.7) / 1.1), day = clamp(1 - era / 0.85), neon = clamp(era - 2.2) / 0.8;
-    const groundY = Math.round(H * 0.8), waterY = groundY + 30, building = ramp(p, P.rewind1 - 0.015, P.rewind1);
+    const groundY = Math.round(W <= 700 ? Math.min(H * .8, Math.max(.65 * H, H - 166)) : H * .8);
+    const waterY = groundY + 30, building = ramp(p, P.rewind1 - 0.015, P.rewind1);
 
     // camera: follow the construction front, pull back as the skyline grows; special framings for title and finale
     let hMax = 90; for (let j = 0; j <= s.k; j++) hMax = Math.max(hMax, (blocks[j].height - TOP) * (j === s.k && !s.done ? s.f : 1) + 90);
@@ -290,7 +333,11 @@ async function main() {
     let tgt = mixC(titleCam, follow, smooth(ramp(p, P.rewind0 * 0.6, P.rewind0 + 0.03)));
     tgt = mixC(tgt, full, smooth(ramp(p, P.build1, P.full1)));
     if (!cam) cam = { ...tgt };
-    const kc = reduce ? 1 : 0.1; cam.z = Math.exp(lerp(Math.log(cam.z), Math.log(tgt.z), kc)); cam.cx = lerp(cam.cx, tgt.cx, kc);
+    const rewind = !reduce && vel >= 0 && (villagePending || now < holdUntil);
+    const kc = reduce ? 1 : rewind ? lerp(.14, .32, smooth(ramp(p, P.rewind1, P.built))) : .1;
+    cam.z = Math.exp(lerp(Math.log(cam.z), Math.log(tgt.z), kc)); cam.cx = lerp(cam.cx, tgt.cx, kc);
+    // Keep the last remaining building in view as the skyline recedes.
+    if (rewind && !s.done) cam.cx = Math.min(cam.cx, front + W * .28 / cam.z);
     const sx = (x) => (x - cam.cx) * cam.z + W / 2, sy = (y) => groundY - y * cam.z;
 
     g.setTransform(dpr, 0, 0, dpr, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';
@@ -390,7 +437,15 @@ async function main() {
     g.fillStyle = rgb(mixc([20, 22, 58], [104, 128, 82], day)); g.fillRect(0, groundY, W, waterY - groundY);
     const RG = rng(8); g.strokeStyle = day > 0.5 ? '#3d5a3c' : '#4a4f86'; g.lineCap = 'round'; rline(g, RG, 0, groundY + 1, W, groundY + 1, 1, 2); g.strokeStyle = day > 0.5 ? '#3d5a3c' : '#2a2e5c'; rline(g, RG, 0, waterY, W, waterY, 1, 1.5);
     g.fillStyle = PAPER_C; g.textAlign = 'center'; g.textBaseline = 'middle';
-    for (const v of vis) if (v.w > 34 || v.j % 2 === 0) { g.globalAlpha = .9; g.font = `${clamp(11 * cam.z + 8, 11, 19)}px ${fontFamily}`; g.fillText(v.b.year <= 2005 ? '≤2005' : v.b.year, v.x + v.w / 2, groundY + 16); }
+    g.globalAlpha = .9; g.font = `${clamp(11 * cam.z + 8, 11, 19)}px ${fontFamily}`;
+    let labelEnd = 0;
+    for (const v of vis) {
+      const label = v.b.year <= 2005 ? '≤2005' : String(v.b.year);
+      const x = v.x + v.w / 2, half = g.measureText(label).width / 2;
+      if (x - half < labelEnd || x + half > W) continue;
+      g.fillText(label, x, groundY + 16);
+      labelEnd = x + half + 5;
+    }
     g.globalAlpha = 1;
 
     // "only the golden 1%": dim everything, then relight the gold windows
@@ -454,7 +509,13 @@ async function main() {
     hint.style.opacity = 1 - ramp(p, 0.003, 0.012);
     cap.style.opacity = building; hud.style.opacity = building * (1 - finale); legend.style.opacity = building; tools.classList.toggle('on', building > 0.5);
     const yrNow = s.done ? 9999 : cur.year, ci = s.done && finale > 0.5 ? CAPS.length - 1 : Math.max(0, CAPS.findIndex((c, i) => i === CAPS.length - 2 || CAPS[i + 1][0] > yrNow));
-    if (cap.dataset.k !== String(ci)) { cap.dataset.k = ci; capH.textContent = CAPS[ci][1]; capP.innerHTML = CAPS[ci][2]; cap.classList.remove('in'); void cap.offsetWidth; cap.classList.add('in'); }
+    if (cap.dataset.k !== String(ci)) {
+      const [, heading, copy, summary, detail] = CAPS[ci];
+      cap.dataset.k = ci; capH.textContent = heading; capP.innerHTML = copy;
+      cap.querySelector('chart-caption')?.remove();
+      if (detail) cap.insertAdjacentHTML('beforeend', chartHelp(summary, `<div>${detail}</div>`));
+      cap.classList.remove('in'); void cap.offsetWidth; cap.classList.add('in');
+    }
     yearEl.textContent = s.done ? '2026' : cur.year <= 2005 ? '1997–2005' : cur.year;
     countEl.textContent = t9.total(fmt(s.done ? data.total : cur.cum0 + cur.yr.count * s.f));
     document.body.classList.toggle('day', day > 0.45 && building > 0.5);

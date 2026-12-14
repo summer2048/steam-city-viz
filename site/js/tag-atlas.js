@@ -1,9 +1,11 @@
+import {chartName,chartHelp} from './chart-ui.js?v=2';
 import {mapGround} from './tag-projection.js';
 import {lang} from './draw.js';
 import {esc} from './explore.js?v=20261114a';
-import {createMapView} from './tag-map-view.js?v=cadence-41';
-import {createTimeline} from './tag-time.js?v=cadence-41';
-import {createStudio} from './studio.js?v=stages-35';
+import {createMapView} from './tag-map-view.js?v=labels-70';
+import {createTimeline,releaseRanks,rankArrow,releaseStories,storyLead} from './tag-time.js?v=labels-70';
+import {rankChart} from './tag-rank-chart.js?v=labels-72';
+import {createStudio} from './studio.js?v=guides-57';
 
 const base='data/tag-atlas/';
 const say=(zh,en)=>lang==='zh'?zh:en;
@@ -57,7 +59,7 @@ export function createTagAtlas({onExit,onMode}){
   let shelfEpoch=0, shelfKey=null, shelfPick=[], shelfSize=new Map();
   const shelfFit=new ResizeObserver(()=>layoutShelf());
   let atlas, view, studio, timeline, active=false, selected=null, intersect=null, district=false, game=null, page=0, metric='r';
-  let nav, catalogRequest, gamesRequest, rows, coverCache, status='', epoch=0;
+  let nav, annual, catalogRequest, gamesRequest, rows, coverCache, status='', epoch=0;
   // the tagged entries no pavilion holds (none of their tags has one), so search can still explain them
   let offRequest, offRows, mapFold, offFold, offGame=null;
   let byId=new Map(), blockById=new Map(), activeBlock=null, dense=[], extrema=[],major=[];const groups=new Map();
@@ -75,7 +77,7 @@ export function createTagAtlas({onExit,onMode}){
   peek.addEventListener('pointerleave',()=>peekBlock(null));
   function peekBlock(id,departing=false){
     // Only the overview peeks at a block under the pointer; an open pavilion, block or game keeps the panel.
-    if(id&&root.dataset.view!=='overview')return;
+    if(id&&(root.dataset.view!=='overview'||root.classList.contains('guiding')))return;
     clearPeekTimer();
     if(departing&&!peek.hidden){closePeek=setTimeout(()=>peekBlock(null),160);return;}
     const block=blockById.get(id);
@@ -112,7 +114,7 @@ export function createTagAtlas({onExit,onMode}){
   function trace(id){
     intersect=id;page=0;game=null;roadChoice([]);root.dataset.view='tag';setHash();tagPanel();
   }
-  function hoverStatus(tag){
+  function hoverStatus(tag,actionHint){
     const tip=el('.atlas-help');
     const hint={
       overview: say('拖动平移 · 滚轮缩放 · 点建筑或街坊','Drag to pan · Scroll to zoom · Click a building or block'),
@@ -120,8 +122,8 @@ export function createTagAtlas({onExit,onMode}){
       tag: say('点 ♡ 收藏类别 · 点封面看游戏','♡ saves the tag · Click a game cover'),
       game: say('收藏游戏后，去「做游戏」或「找游戏」','Save a favorite, then choose Plan or Find'),
     }[root.dataset.view];
-    tip.classList.toggle('active',Boolean(tag));
-    tip.textContent=tag?label(tag):hint||'';
+    tip.classList.toggle('active',Boolean(tag||actionHint));
+    tip.textContent=actionHint||(tag?label(tag)+' · '+say('点击浏览','Click to browse'):hint||'');
   }
   const card=document.createElement('div');card.className='atlas-hovercard';card.hidden=true;card.setAttribute('aria-hidden','true');root.appendChild(card);
   let stats, statsRequest, cardTag=null, overMap=false, pointer=[0,0];
@@ -132,11 +134,14 @@ export function createTagAtlas({onExit,onMode}){
   }
   function hoverCard(tag){
     pointTag=tag||null;
+    if(chart?.connected)chart.point(tag?.id);
     if(hold?.armed){card.hidden=true;return;}   // a building is being carried
-    cardTag=tag&&overMap?tag:null;card.hidden=!cardTag;if(!cardTag)return;loadStats();
+    cardTag=tag&&overMap&&!root.classList.contains('guiding')?tag:null;card.hidden=!cardTag;if(!cardTag)return;loadStats();
     const s=stats?.get(tag.id),block=blockById.get(tag.block);
     const lines=[
-      [say('当年发行','Selected year'),timeline.reading(tag)],
+      [say('当年发行','Selected year'),timeline.reading(tag),'reading'],
+      [say('2018–24 新作','2018–24 releases'),count(tag.count)+'<small>'+say(' 款','')+'</small>'],
+      [say('新作数排名 · 较 2018','Release rank vs 2018'),timeline.rankText(tag),'rank'],
       [say('游戏','Games'),s?count(s.games)+'<small>'+say(' 款 · 全部年份',' · every year')+'</small>':'…'],
       [say('新游戏占比*','New releases*'),pct(tag.recent)+'<small>'+say(' · 2022–24 年',' · 2022–24')+'</small>'],
       [say('500 评价达标率*','Reach 500 reviews*'),pct(tag.rate)],
@@ -146,9 +151,14 @@ export function createTagAtlas({onExit,onMode}){
       [say('评价最多','Most reviewed'),s?esc(s.top):'…'],
     ];
     card.innerHTML='<header>'+image(tag.id)+'<div><strong>'+esc(label(tag))+'</strong><small>'+(lang==='zh'?esc(tag.name)+' · ':'')+say('街坊 ','Block ')+(block?block.id.slice(1):'')+'</small></div></header>'+
-      '<dl>'+lines.map(([k,v])=>'<div><dt>'+k+'</dt><dd>'+v+'</dd></div>').join('')+'</dl>'+   // * terms: explained under the map (.atlas-notes)
+      '<dl>'+lines.map(([k,v,live])=>'<div><dt>'+k+'</dt><dd'+(live?' data-live="'+live+'"':'')+'>'+v+'</dd></div>').join('')+'</dl>'+   // * terms: explained under the map (.atlas-notes)
       (canDrag.matches?'<p class="atlas-card-tip">'+say('⠿ 按住建筑，拖到左侧「♥ 我喜欢的」','⠿ Hold the building and drag it to ♥ Liked')+'</p>':'');
     placeCard();
+  }
+  // Figures that follow the timeline, in the hover card and the open tag's panel.
+  function live(box,tag){
+    const now={reading:timeline.reading(tag),rank:timeline.rankText(tag)};
+    for(const n of box.querySelectorAll('[data-live]')){const text=now[n.dataset.live];if(text!=null&&n.textContent!==text)n.textContent=text;}
   }
   function placeCard(){
     if(card.hidden)return;
@@ -163,7 +173,12 @@ export function createTagAtlas({onExit,onMode}){
   canvas.addEventListener('pointerdown',()=>{card.hidden=true;});
   // Hold a building, then drag: it lifts off the map as its card and drops onto the Liked list (studio.js pickStart).
   // A quick drag still pans and a click still opens it: the map lets go of the press only once the card moves.
-  let pointTag=null, hold=null;
+  // Each tag's success rank among all tags, by its year-adjusted 500-review rate; ties share a rank.
+  let successRanks=null;
+  function successRank(){
+    return successRanks??=new Map(atlas.tags.map(t=>[t.id,1+atlas.tags.filter(o=>o.rate>t.rate).length]));
+  }
+  let pointTag=null, hold=null, chart=null;   // chart: the release-rank chart in the open block's or tag's panel
   const HOLD_MS=260;
   canvas.addEventListener('pointerdown',e=>{
     if(!canDrag.matches||e.button!==0||e.pointerType==='touch'||!pointTag||!studio||hold)return;
@@ -183,6 +198,7 @@ export function createTagAtlas({onExit,onMode}){
   function endHold(){if(hold)clearTimeout(hold.timer);hold=null;root.classList.remove('carrying');}
   const short=v=>v>=1e6?(v/1e6).toFixed(v>=1e7?0:1)+'M':v>=1e3?Math.round(v/1e3)+'k':String(Math.round(v));
   function gameCard(i){
+    if(root.classList.contains('guiding'))return;
     const r=rows?.[i];cardTag=null;if(!r){card.hidden=true;return;}
     const g=tileGame(i),none='<small>'+say('无数据','no data')+'</small>';
     const values={
@@ -230,6 +246,13 @@ export function createTagAtlas({onExit,onMode}){
     history.replaceState(null,'',location.pathname+location.search+'#map'+(query.size?'?'+query:''));
   }
   function note(s){status=s;panel.innerHTML='<p class="atlas-status" role="status">'+esc(s)+'</p>';}
+  // The two map axes, each with what it stands for in brackets.
+  function chartControl(){
+    el('.atlas-y').textContent=say('↑  2022–2024 年发行占比（竞争趋势）','↑  Released in 2022–2024 (competition trend)');
+    el('.atlas-x').textContent=say('500 评价达标率（成功）→','Reach 500 reviews (success) →');
+    el('.atlas-canvas').setAttribute('aria-label',say('城市地图，可拖动、滚轮缩放、用方向键浏览。也可通过搜索选择标签。','City map. Drag to pan, scroll to zoom, or use arrow keys. Search to select a tag.'));
+    hoverStatus(null);
+  }
   function chrome(){
     root.dataset.lang=lang;
     el('[data-do="exit"]').textContent=say('← 年代长卷','← Timeline');
@@ -237,11 +260,10 @@ export function createTagAtlas({onExit,onMode}){
     el('.atlas-period').textContent=say('02　逛展馆 · 2018–2024 年发行数据','02　Explore · 2018–2024 releases');
     q.placeholder=say('搜索标签、馆名或游戏','Find a tag, pavilion or game');q.setAttribute('aria-label',q.placeholder);
     el('[data-do="language"]').textContent=say('English','中文');
-    el('.atlas-y').textContent=say('↑  2022–2024 年发行占比','↑  Released in 2022–2024');
-    el('.atlas-glossary summary').innerHTML=say('指标说明','Metric definitions')+
-      '<span class="atlas-size-key">'+say('建筑越大，当年新作越多','Larger building = more releases that year')+'</span>';
+    el('.atlas-glossary summary').innerHTML=say('指标说明','Metrics')+'<span class="q-icon" aria-hidden="true">?</span>';
     el('.atlas-notes').innerHTML=[
-      say('<b>建筑大小</b>　按所选年份带该标签的新作数缩放，使用对数刻度。年份之间按相邻两年的发行数线性插值，≈ 表示估算。全城按游戏去重。坐标固定，馆内游戏涵盖所有年份。','<b>Building size</b> follows a logarithmic scale for releases with each tag in the selected year. Values marked ≈ are linear estimates between annual counts. City totals count each game once. Positions stay fixed and pavilions include all years.'),
+      say('<b>新作数排名升降</b>　按当年新作数给 285 个标签排名，数量相同则并列。2018 年建筑等大。此后，排名比 2018 年上升的变大，下降的变小。箭头数字表示变动的名次。排名只衡量发行量，不代表销量或人气。','<b>Release rank change</b> ranks all 285 tags by annual release count, with ties sharing a rank. Buildings start equal in 2018. They grow for gains and shrink for losses against 2018. Arrows show places gained or lost. This measures releases, not sales or popularity.'),
+      say('<b>新作数</b>　建筑按当年新作数用对数刻度缩放；选中或指向的标签显示当年新作数和 2018–24 年总数，时间轴读数下方也给出总数。两种模式的时间轴柱高都表示新作数，全城按游戏去重；选中展馆时，「新作数排名升降」模式下右侧读数改为名次。≈ 表示在相邻年份的数量或排名之间分别做线性插值。坐标固定，馆内游戏涵盖所有年份。全城视图只写出六个新作数故事（排名升降最多、新作增减最多、总数最多和最少）和成功率两端，放大后才写出其他名字。','<b>Releases</b> scales buildings by annual counts on a logarithmic scale; the open or pointed tag shows the year’s count and its 2018–24 total, also given under the timeline reading. Timeline bars always show release counts; with a pavilion open in Release rank change, the reading beside them shows its rank. City totals count each game once. ≈ marks linear estimates between annual counts or ranks, interpolated separately. Positions stay fixed and pavilions include all years. At city scale the map names only six release stories (biggest rank climb and fall, biggest gain and drop, most and fewest releases) and the two success extremes; other names appear as you zoom in.'),
       say('<b>新游戏占比</b>：2018–2024 年发行的游戏中，2022–2024 年发行的份额，即地图纵轴','<b>New releases</b>: the 2022–24 share of 2018–24 releases, the map\'s vertical axis'),
       say('<b>500 评价达标率</b>：游戏达到 500 条评价的比例，按发行年份校正，即地图横轴','<b>Reach 500 reviews</b>: the share of games reaching 500 reviews, adjusted for release year, the horizontal axis'),
       say('<b>平均好评率</b>：评价满 10 条的游戏，其好评比例的平均值','<b>Average positive</b>: the mean positive-review share of games with 10 or more reviews'),
@@ -249,14 +271,19 @@ export function createTagAtlas({onExit,onMode}){
       say('<b>持有量</b>：SteamSpy 持有量区间的上限','<b>Owners</b>: the top of the SteamSpy owner band'),
       say('<b>流水估算</b>：持有量上限 × 原价，未扣平台分成和折扣，是上限','<b>Est. gross</b>: owners (band top) × list price, before Steam\'s cut and discounts, so an upper bound'),
     ].map(t=>'<span>* '+t+'</span>').join('');
-    el('.atlas-x').textContent=say('经年份校正的 500 条评论达标率  →','Year-adjusted share reaching 500 reviews  →');
     el('.atlas-tools [data-do="home"]').textContent=say('全城','Fit');
     el('[data-do="plus"]').setAttribute('aria-label',say('放大','Zoom in'));el('[data-do="minus"]').setAttribute('aria-label',say('缩小','Zoom out'));
-    el('.atlas-canvas').setAttribute('aria-label',say('城市地图，可拖动、滚轮缩放、用方向键浏览。也可通过搜索选择标签。','City map. Drag to pan, scroll to zoom, or use arrow keys. Search to select a tag.'));
+    chartControl();
     hoverStatus(null);blockControl();motionLabel(view?.motionEnabled()??!matchMedia('(prefers-reduced-motion: reduce)').matches);
   }
   function landmark(t,i){
     return '<button class="landmark" data-tag="'+t.id+'">'+image(t.id)+'<span><small>'+ (i?say('最高达标率','Highest rate'):say('最低达标率','Lowest rate'))+'</small><strong>'+esc(label(t))+'</strong><em>'+pct(t.rate)+'</em></span></button>';
+  }
+  // One row per tag the city view names (releaseStories), with why it is named above its name.
+  function storyRow({kind,id,total}){
+    const t=byId.get(id),counts=annual.releases[id],ranks=annual.ranks[id],delta=ranks[0]-ranks.at(-1),n=v=>v.toLocaleString('en-US');
+    const sum=kind==='most'||kind==='fewest'?say(' · 共 '+n(total),' · '+n(total)+' total'):'';
+    return '<button type="button" data-tag="'+id+'"><span><i>'+storyLead(kind,say)+sum+'</i>'+esc(label(t))+'</span><small>'+n(counts[0])+' → '+n(counts.at(-1))+'</small><b class="'+(delta>0?'gain':delta<0?'loss':'')+'">'+rankArrow(delta)+'</b></button>';
   }
   function overview(){
     peekBlock(null);shelfOn(false);epoch++;selected=null;intersect=null;game=null;offGame=null;district=false;activeBlock=null;root.dataset.view='overview';view?.select(null);blockControl();roadChoice([]);
@@ -266,17 +293,20 @@ export function createTagAtlas({onExit,onMode}){
       <ol>
         <li>${say('点建筑进展馆，或点街坊放大，浏览相邻的展馆。','Click a building to enter, or a block to zoom in on nearby buildings.')}</li>
         <li>${say('点馆内游戏封面查看详情。','Open a game cover to see its details.')}</li>
-        <li>${say('点建筑或游戏上的 ♡，收藏整个类别或单款游戏。','Tap ♡ on a building to save its tag, or on a cover to save that game.')}</li>
+        <li>${say('点类别卡片或封面上的 ♡，收藏类别或游戏。','Tap ♡ on a tag card or cover to save a tag or game.')}</li>
         <li>${say('带着收藏去「做游戏」或「找游戏」。','Use your likes in Plan or Find.')}</li>
       </ol>
       ${farm ? `<div class="atlas-examples">${image(farm.id)}
         <button type="button" class="atlas-start" data-tag="${farm.id}">${say('逛','Visit ')}${esc(label(farm))} →</button>
         <button type="button" data-do="block" data-block="${farm.block}">${say('浏览街坊 ','Browse block ')}${farm.block.slice(1)} ↗</button></div>` : ''}
     </section>`+
-      '<h3>'+say('285 座展馆的位置','How to read the 285 buildings')+'</h3>'+
-      '<p class="atlas-desc">'+say('拖动时间轴或点选年份。建筑越大，当年带这个标签的新作越多。越向右，达到 500 条评价的游戏占比越高。越向上，近期新作占比越高。','Drag the timeline or pick a year. Larger buildings mean more releases that year. Farther right, more games reach 500 reviews. Higher up, more are recent releases.')+'</p>'+
+      '<h3>'+say('地图上写出名字的标签','Tags named on the map')+'</h3>'+
+      chartHelp(say('拖动时间轴，比较新作数和排名。','Drag to compare releases and ranks.'),
+        '<p>'+say('排名模式下，建筑大小随排名相对 2018 年的变化而变。全景标出下列标签，放大或指向建筑可看其他名称。','Building size tracks rank changes since 2018 in rank mode. Zoom or hover to see more names.')+'</p>')+
+      '<div class="atlas-rank-pair"><div><span>2018 → 2024</span><span>'+say('新作数','Releases')+'</span><span>'+say('排名','Rank')+'</span></div>'+releaseStories(annual,new Set(extrema.map(t=>t.id))).map(storyRow).join('')+'</div>'+
+      '<p class="atlas-key">'+(say('越向右，达到 500 条评价的游戏占比越高。越向上，近期新作占比越高。','Farther right, more games reach 500 reviews. Higher up, more are recent releases.'))+'</p>'+
       '<h3>'+say('达标率两端','At the extremes')+'</h3><div class="atlas-landmarks">'+extrema.map(landmark).join('')+'</div>'+
-      '<button class="atlas-dense" data-do="dense"><span>'+say('浏览最密数据区','Densest data region')+'</span><small>'+dense.length+say(' 个标签 · 12.5–15%',' tags · 12.5–15%')+'</small><b aria-hidden="true">↗</b></button>'+
+      ('<button class="atlas-dense" data-do="dense"><span>'+say('浏览最密数据区','Densest data region')+'</span><small>'+dense.length+say(' 个标签 · 12.5–15%',' tags · 12.5–15%')+'</small><b aria-hidden="true">↗</b></button>')+
       '<h3>'+say('主要类别','Largest categories')+'</h3><div class="atlas-majors">'+major.map(t=>'<button data-tag="'+t.id+'" title="'+esc(t.tag)+'">'+esc(lang==='zh'?(majorZh[t.tag]||t.tag):t.tag)+'</button>').join('')+'</div>'+
       '<p class="atlas-key">'+say('玩法类别按游戏数取前六。圈内数字为邻近标签数。','Top six gameplay categories by game count. Circles count nearby tags.')+'</p>';
     panel.scrollTop=0;setHash();studio?.selection();hoverStatus(null);
@@ -287,7 +317,11 @@ export function createTagAtlas({onExit,onMode}){
     const block=blockById.get(blockId);
     panel.innerHTML=action('home',say('← 全城','← All tags'),'class="atlas-back"')+'<h2>'+(block?say('街坊 ','Block ')+block.id.slice(1):items===dense?say('最密数据区','Densest data region'):say('相邻标签','Nearby tags'))+'</h2>'+
       '<p class="atlas-desc">'+(block?block.count+say(' 座展馆 · ',' pavilions · ')+block.roadTypes.map(roadName).join(' / ')+say('。点下方标签或地图上的建筑进馆，再选游戏封面。',' · Choose a tag below or click a building, then open a game cover.'):items===dense?say('达标率 12.5–15%，近期发行占比 60–65%。','12.5–15% adjusted rate and 60–65% recent releases.'):items.length+say(' 个相邻的数据落点',' neighbouring survey sites'))+'</p>'+
-      '<div class="atlas-list">'+(block?[...items].sort(streetOrder):items).map((t,i)=>'<button data-tag="'+t.id+'">'+(block?'<b class="atlas-street-number">'+String(i+1)+'</b>'+namePair(t):'<span>'+esc(title(t))+'</span><small>'+esc(lang==='zh'?t.tag:pct(t.rate))+'</small>')+'</button>').join('')+'</div>';
+      (block?'<section class="atlas-rankchart"></section>':
+        '<div class="atlas-list">'+items.map(t=>'<button data-tag="'+t.id+'"><span>'+esc(title(t))+'</span><small>'+esc(lang==='zh'?t.tag:pct(t.rate))+'</small></button>').join('')+'</div>');
+    // A block lists its pavilions as a release-rank chart that follows the timeline.
+    chart=block?rankChart(panel.querySelector('.atlas-rankchart'),{items:[...items].sort(streetOrder),annual,success:successRank(),say,label,heading:chartName('block',say)}):null;
+    chart?.update(timeline?timeline.position():annual.years.length-1);
     panel.scrollTop=0;
     if(block)view.fitBlock(blockId);else view.district(items.map(t=>t.id));
     setHash();studio?.selection();hoverStatus(null);
@@ -306,14 +340,21 @@ export function createTagAtlas({onExit,onMode}){
       '<header class="atlas-detail-head atlas-tag-card'+(coach()?' coach':'')+'" draggable="true" data-drag-like="tags:'+esc(t.tag)+'"'+(canDrag.matches?' title="'+esc(say('按住拖到左侧「我喜欢的」','Drag to Liked on the left'))+'"':'')+'>'+(canDrag.matches?'<span class="atlas-grip" aria-hidden="true"></span>':'')+image(t.id)+'<div>'+(lang==='zh'?'<small>'+esc((t.tagZh||t.tag)+' · '+t.tag)+'</small>':'')+'<h2>'+esc(title(t))+'</h2></div>'+
         (studio?studio.likeMini('tags',t.tag,label(t)):'')+'</header>'+
       '<p class="atlas-drag-hint'+(coach()?' coach':'')+'">'+(canDrag.matches?'<span class="atlas-drag-arrow" aria-hidden="true">←</span>'+say('拖动收藏类别','Drag to save tag')+'<small>'+say('或点 ♡','or tap ♡')+'</small>':say('点 ♡ 加入「我喜欢的」','Tap ♡ to add it to Liked'))+'</p>'+
-      '<dl class="atlas-coords" title="'+esc(say('展馆在地图上的位置','Where the pavilion stands on the map'))+'">'+[pct(t.rate),pct(t.recent)].map((v,i)=>'<div><dt>'+labels[i]+'</dt><dd>'+v+'</dd></div>').join('')+'</dl>'+
+      ('<dl class="atlas-coords" title="'+esc(say('展馆在地图上的位置','Where the pavilion stands on the map'))+'">'+[pct(t.rate),pct(t.recent)].map((v,i)=>'<div><dt>'+labels[i]+'</dt><dd>'+v+'</dd></div>').join('')+'</dl>')+
+      '<div class="atlas-rank-line"><span>'+say('新作数排名 · 较 2018','Release rank vs 2018')+'</span><b data-live="rank">'+timeline.rankText(t)+'</b></div>'+
       action('covers',say('浏览馆内游戏 ↓','See games below ↓'),'class="atlas-to-games"')+
       '<button type="button" class="atlas-find-like" data-plan-tag="'+esc(t.tag)+'">'+say('用此标签做游戏 →','Plan with this tag →')+'</button>'+
       action('block',say('街坊 ','Block ')+t.block.slice(1)+' · '+blockById.get(t.block).count+say(' 座展馆 ↗',' pavilions ↗'),'class="atlas-block-link"')+
       (atlas.sprites[t.id]?'':'<p class="atlas-desc">'+say('建筑待绘，菱形标在真实坐标附近。','Pavilion art pending. The diamond marks its site.')+'</p>')+
-      '</div><div class="atlas-detail-rel"><h3 class="atlas-relation-title">'+say('关联标签','Related tags')+action('network',say('查看沿街路线 ↗','Fit street routes ↗'))+'</h3><p class="atlas-key">'+say('白线沿街连接展馆。关联按共同游戏占两类并集的比例排序。','White routes follow streets. Tags are ranked by shared games / games in either tag.')+'</p>'+
+      '</div><div class="atlas-detail-rel"><h3 class="atlas-relation-title">'+say('关联标签','Related tags')+action('network',say('查看沿街路线 ↗','Fit street routes ↗'))+'</h3>'+
+      chartHelp(say('点白线或关联标签看共有游戏。','Select a white line or tag to see shared games.'),
+        '<p>'+say('白线连接经常一起出现的标签。排名按共有游戏数除以至少带有其中一个标签的游戏数计算。','White lines link tags that often appear together. They rank by the share of games with either tag that carry both.')+'</p>')+
       '<div class="atlas-relations">'+t.links.map(([id],index)=>'<div><button class="'+(intersect===id?'picked':'')+'" data-related="'+id+'"><span><b class="atlas-route-number">'+String(index+1)+'</b>'+esc(label(byId.get(id)))+'</span></button>'+action('visit','↗','data-to="'+id+'" aria-label="'+esc(say('定位 ','Locate ')+byId.get(id).tag)+'"')+'</div>').join('')+'</div>'+
-      '</div></div>';
+      '</div></div><section class="atlas-rankchart"></section>';
+    // The open tag and every tag its white lines reach, ranked by the year's releases; the open tag's row is dark.
+    chart=rankChart(panel.querySelector('.atlas-rankchart'),{items:[t,...t.links.map(([id])=>byId.get(id))],chosen:t.id,annual,success:successRank(),say,label,
+      heading:chartName('related',say),note:say('深色一行是选中的标签。','The dark row is the open tag. ')});
+    chart.update(timeline.position());
     placeShelf();library();studio?.selection();hoverStatus(null);
   }
   // one game's values for the tile metrics: reviews and rating from the atlas's own rows, the rest from the per-game table
@@ -430,7 +471,10 @@ export function createTagAtlas({onExit,onMode}){
   root.addEventListener('pointerout',e=>{if(e.target.closest(pavilionRow)&&!e.relatedTarget?.closest?.(pavilionRow))view?.hover(null);});
   root.addEventListener('error',e=>{if(e.target.tagName==='IMG')e.target.hidden=true;},true);
   root.addEventListener('click',e=>{
-    const b=e.target.closest('button');if(!b){if(!e.target.closest('.atlas-search'))results.replaceChildren();return;}
+    const b=e.target.closest('button');
+    if(!b){
+      if(!e.target.closest('.atlas-search'))results.replaceChildren();return;
+    }
     if(b.dataset.tag){closeSearch();showTag(b.dataset.tag);return;}
     if(b.dataset.trace){trace(b.dataset.trace);return;}
     if(b.dataset.related){intersect=intersect===b.dataset.related?null:b.dataset.related;page=0;setHash();tagPanel();return;}
@@ -467,10 +511,11 @@ export function createTagAtlas({onExit,onMode}){
     active=true;root.hidden=false;document.body.classList.add('tag-mode');chrome();note(say('展开地图…','Unfolding the map…'));
     try{
       catalogRequest ||= Promise.all([read('atlas.json'),read('navigation.json'),read('annual.json')]);
-      const [data,navigation,annual]=await catalogRequest;if(!active)return;
+      const [data,navigation,counts]=await catalogRequest;if(!active)return;
       atlas=data;nav=navigation;
       loadStats();   // small (16 KB): the hover card's figures, ready before the first hover
       if(!view){
+        annual={...counts,ranks:releaseRanks(counts)};
         byId=new Map(atlas.tags.map(t=>[t.id,t]));blockById=new Map(atlas.terrain.blocks.map(b=>[b.id,b]));major=atlas.majorTags.map(id=>byId.get(id));const ordered=[...atlas.tags].sort((a,b)=>a.rate-b.rate);extrema=[ordered[0],ordered.at(-1)];
         dense=atlas.tags.filter(t=>t.rate>=12.5&&t.rate<15&&t.recent>=60&&t.recent<65);
         studio=createStudio({tags:atlas.tags,onMode,
@@ -487,13 +532,18 @@ export function createTagAtlas({onExit,onMode}){
           restoreHash:()=>setHash(),onStudio:open=>{if(!view)return;timeline?.setActive(!open&&active);if(open)view.stop();else if(active){view.start();canvas.focus({preventScroll:true});}}});
         view=createMapView(canvas,atlas,nav,annual,{onMotion:motionLabel,onClearBlock:clearBlock,onDeselect:clearBlock,onChoices:roadChoice,isZh:()=>lang==='zh',onTag:showTag,onHover:hoverStatus,onPoint:hoverCard,onBlockHover:peekBlock,onBlock:id=>showDense(atlas.tags.filter(t=>t.block===id),id),onCluster:ids=>showDense(ids.map(id=>byId.get(id))),onLink:trace,onZoom:z=>{el('.atlas-zoom-level').textContent=z.toFixed(1)+'×';}});
         timeline=createTimeline(el('.atlas-years'),annual,view,say,label,()=>{
-          if(cardTag)card.querySelector('dd').textContent=timeline.reading(cardTag);
+          if(!timeline)return;
+          if(cardTag)live(card,cardTag);
+          if(selected&&root.dataset.view==='tag')live(panel,byId.get(selected));
+          if(chart?.connected)chart.update(timeline.position());
         });
       }
+      chartControl();
       const studioHash=location.hash.startsWith('#map/studio/')?location.hash:null;
-      timeline.setActive(!studioHash);
+      timeline.setActive(!studioHash&&!document.getElementById('tour').open);
       if(!studioHash&&studio.isOpen())studio.close(true);
-      if(!studio.isOpen())view.start();view.opening();studio.sync();   // Stroll opens close in (2.9×); Fit and Escape still show the whole city
+      if(!studio.isOpen())view.start();
+      view.opening();studio.sync();   // Stroll opens close in (2.9×); Fit and Escape still show the whole city
       if(studioHash){studio.route(studioHash);overview();}
       else if(byId.has(params.get('tag')))showTag(params.get('tag'),true,params.get('with'));
       else if(params.get('area')==='dense')showDense();
@@ -512,6 +562,47 @@ export function createTagAtlas({onExit,onMode}){
     // The user may change destinations while the first map data is in flight.
     history.replaceState(null,'',m==='map'?'#map':m==='player'?'#map/studio/player':'#map/studio/lane');
   }
-  return {enter,stop,relang,mode};
+  // The explanation previews real selections. Closing it returns to the
+  // visitor's original pavilion, filter, scroll position and camera.
+  function beginGuide(explain,scene){
+    if(!view||!active)return;
+    if(scene!=='map')return studio?.beginGuide(explain,scene);
+    if(studio?.isOpen())return;
+    const saved={selected,intersect,game,offGame,district,activeBlock,scroll:panel.scrollTop,camera:view.camera()};
+    const sample=(explain&&byId.get(selected))||atlas.tags.find(t=>t.tag==='Farming Sim');
+    const block=id=>showDense(atlas.tags.filter(t=>t.block===id),id);
+    closeSearch();peekBlock(null);el('.atlas-glossary').open=false;card.hidden=true;cardTag=null;
+    root.classList.add('guiding');
+    return {
+      prepare(step){
+        if(step==='overview'){overview();view.opening();}
+        if(step==='block'&&!activeBlock)block(sample.block);
+        if(['tag','links','covers','game'].includes(step)){
+          if(!selected||(game!==null&&step!=='game')){
+            const tag=selected||byId.get(panel.querySelector('.atlas-rankchart [data-tag],.atlas-list [data-tag]')?.dataset.tag)?.id||sample.id;
+            showTag(step==='links'?sample.id:tag,true,intersect);
+          }
+          if(step==='links')view.fitRoutes();
+          if(step==='covers'&&!intersect&&byId.get(selected)?.links.length)trace(byId.get(selected).links[0][0]);
+          if(step==='game'&&game===null&&shelfPick.length&&shelfKey)gamePanel(shelfPick[0]);
+        }
+      },
+      finish(restore){
+        root.classList.remove('guiding');
+        if(!restore||!active||studio?.isOpen())return;
+        if(saved.selected){
+          showTag(saved.selected,false,saved.intersect);
+          if(saved.game!==null)gamePanel(saved.game);
+        }else if(saved.offGame!==null)offPanel(saved.offGame);
+        else if(saved.district)showDense(saved.district,saved.activeBlock);
+        else overview();
+        view.restoreCamera(saved.camera);panel.scrollTop=saved.scroll;
+      }
+    };
+  }
+  function pauseForGuide(paused){
+    if(active&&!studio?.isOpen())timeline?.setActive(!paused);
+  }
+  return {enter,stop,relang,mode,beginGuide,pauseForGuide};
 }
 
