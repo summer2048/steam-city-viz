@@ -1,0 +1,26 @@
+.chart-help{display:block;min-width:0;margin:4px 0 10px;font-size:13px;line-height:1.55;color:var(--ink2,#434559);overflow-wrap:anywhere}
+.chart-help:not(.short) .chart-measure{height:0;overflow:hidden;visibility:hidden}
+.chart-copy :is(p,div,ul,li){display:inline;margin:0;padding:0;border:0;font:inherit;color:inherit}
+.chart-copy :is(p,li)+:is(p,li)::before{content:" "}
+.chart-help summary,.atlas-glossary summary{display:flex;align-items:center;gap:10px;list-style:none;cursor:pointer;min-height:30px}
+.chart-help summary::-webkit-details-marker,.atlas-glossary summary::-webkit-details-marker{display:none}
+.chart-help summary:focus-visible,.atlas-glossary summary:focus-visible{outline:2px solid currentColor;outline-offset:2px;border-radius:4px}
+.chart-help summary .q-icon,.atlas-glossary summary .q-icon{display:grid;place-items:center;flex:none;width:24px;height:24px;margin-left:auto;border:1.5px solid currentColor;border-radius:50%;font:700 15px/1 Georgia,serif}
+.chart-help details:is([open],:hover,:focus-within) summary .q-icon{color:#fff9e8;background:#533453;border-color:#533453}
+.chart-help p{margin:6px 0 8px}
+.chart-help details[open] summary{font-weight:600}
+.atlas-panel .chart-help{margin:2px 0 6px;color:#484358;font-size:12.5px}
+.st-hd .chart-help{flex:1 1 100%;margin-top:0}
+.st-hd:has(.chart-help){row-gap:0}
+.st-ring-notes summary{font-weight:600}
+#niche .chart-help{font-size:.95rem;max-width:56rem}
+#studio .st-dot:focus-visible,svg.viz g:focus-visible .pt{stroke:#211635;stroke-width:3px;opacity:1}
+.st-callout .chart-help{margin:0;font-size:inherit}
+#cap .chart-help{color:var(--paper);font:14px/1.55 system-ui,sans-serif;margin-top:8px;pointer-events:auto;width:100%;max-width:100%;background:#11142ed9;border-radius:6px;padding:3px 10px}
+#cap .chart-help details>div{padding:6px 0;max-height:28vh;overflow:auto;overscroll-behavior:contain}
+#cap .chart-help details:is([open],:hover,:focus-within) .q-icon{background:var(--paper);color:var(--ink);border-color:var(--paper)}
+@media(max-width:700px){
+  #cap:has(.chart-help){top:140px;width:calc(100vw - 2 * var(--edge))}
+  #cap:has(.chart-help) p{line-height:1.4;font-size:16px}
+  #cap:has(.chart-help) h2{font-size:26px;margin-bottom:6px}
+}

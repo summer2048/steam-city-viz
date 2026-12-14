@@ -38,10 +38,8 @@ body.tag-mode #c,body.tag-mode #part2,body.tag-mode #tip{display:none}
 .atlas-peek li{min-width:0;border-bottom:1px solid #d7d9c9}
 #tag-atlas .atlas-peek button{display:flex;flex-direction:column;justify-content:center;width:100%;height:100%;padding:6px 1px;line-height:1.2}
 #tag-atlas .atlas-peek button{position:relative;padding-left:19px}
-.atlas-peek button b,.atlas-street-number{color:#75603d;font:600 10px/1.5 system-ui;text-align:center}
+.atlas-peek button b{color:#75603d;font:600 10px/1.5 system-ui;text-align:center}
 .atlas-peek button b{position:absolute;left:0;top:7px;width:16px}
-.atlas-street-number{min-width:16px;border:1px solid #cecaaf;border-radius:100%}
-.atlas-street-number+span{flex:1}
 .atlas-peek button:hover,.atlas-peek button:focus-visible{background:#e5e8d6}
 .atlas-peek button span,.atlas-peek small{overflow-wrap:anywhere}
 .atlas-peek button span{font-size:13px;font-weight:600}
@@ -254,9 +252,10 @@ i.atlas-row-icon{display:block}
 #tag-atlas .atlas-map-head{align-items:center}
 .atlas-map-head .atlas-help{opacity:1;font-size:12px;text-align:right}
 .atlas-canvas{filter:contrast(1.04) saturate(1.08)}
-.atlas-glossary{position:relative;flex:none;color:#ffedc8;font-size:12px;margin:0 20px 9px}
+.atlas-map-key{position:relative;display:flex;align-items:center;gap:12px;flex:none;color:#ffedc8;font-size:12px;margin:0 12px 7px}
+.atlas-glossary{margin-left:auto;flex:none}
 .atlas-glossary summary{cursor:pointer;width:fit-content;font-weight:600}
-.atlas-glossary .atlas-notes{display:grid;position:absolute;bottom:calc(100% + 8px);margin:0;gap:6px;padding:14px;width:min(100%,560px);max-height:45vh;overflow:auto;background:#fffdf4;border:1px solid #b2c2b0;border-radius:7px;color:#405e51;font-size:12px;box-shadow:0 6px 20px #24453530}
+.atlas-glossary .atlas-notes{display:grid;position:absolute;right:0;z-index:2;bottom:calc(100% + 8px);margin:0;gap:6px;padding:14px;width:min(100%,560px);max-height:45vh;overflow:auto;background:#fffdf4;border:1px solid #b2c2b0;border-radius:7px;color:#405e51;font-size:12px;box-shadow:0 6px 20px #24453530}
 @media(min-width:721px){
   .atlas-period,#tag-atlas.shelf-open .atlas-period{margin:0 0 6px;color:#84472a;letter-spacing:.05em}
   #tag-atlas .atlas-heading{font-size:clamp(26px,2.5vw,37px);margin-bottom:14px}
@@ -264,7 +263,7 @@ i.atlas-row-icon{display:block}
   #tag-atlas .atlas-majors button{font-size:12px;padding:4px 8px}
   #tag-atlas.shelf-open{grid-template-columns:clamp(430px,37vw,595px) minmax(0,1fr)}
 }
-@media(max-width:720px){.atlas-glossary{margin:0 9px 5px}.atlas-walk>strong{font-size:16px}.atlas-walk li{margin:5px 0}}
+@media(max-width:720px){.atlas-map-key{margin:0 7px 4px;gap:6px;font-size:10px}.atlas-walk>strong{font-size:16px}.atlas-walk li{margin:5px 0}}
 /* Keep the heart and both coordinates accessible even with long tag names. */
 #tag-atlas .atlas-tag-card>div{min-width:0;overflow-wrap:anywhere}
 #tag-atlas .atlas-tag-card h2{font-size:clamp(17px,1.45vw,22px);margin:2px 0}
@@ -324,6 +323,7 @@ i.atlas-row-icon{display:block}
 .atlas-reading{min-width:0;padding-left:10px;border-left:1px solid #a297bb75;font-size:11px;line-height:1.5;color:#efe3fb}
 .atlas-reading span,.atlas-reading strong{display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
 .atlas-reading strong{font-size:13px;color:#ffda8c}
+.atlas-reading small{display:block;font-size:10px;line-height:1.4;color:#bdb3d8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #tag-atlas .atlas-motion{background:#282844e8;color:#fff3da;border-color:#e1c498}
 #tag-atlas .atlas-motion::before{content:"";width:34px;height:18px;border-bottom:1px solid #f5c99d;
   background:radial-gradient(circle at var(--sun-x,17px) var(--sun-y,5px),#fff7c8 0 3px,#ffc374 3.5px 4px,#ff9b414f 4.5px,transparent 9px),
@@ -338,6 +338,7 @@ i.atlas-row-icon{display:block}
 }
 @container (max-width:380px){
   .atlas-reading{grid-column:2/-1;grid-row:2;display:flex;gap:6px;justify-content:center;border:0}
+  .atlas-reading small{display:none}
   .atlas-track{grid-column:2/-1}
 }
 @media(max-width:720px){
@@ -347,12 +348,35 @@ i.atlas-row-icon{display:block}
   .atlas-ticks i{height:calc(2px + var(--amount)*10px)}
 }
 @media(prefers-reduced-motion:reduce){.atlas-ticks i{transition:none}}
-.atlas-size-key{margin-left:1.2em;font-weight:400;color:#fff3d9}
-.atlas-size-key::before{content:"";display:inline-block;vertical-align:-1px;width:22px;height:13px;margin-right:6px;background:#ffca7e;clip-path:polygon(0 100%,0 60%,18% 38%,36% 60%,36% 100%,46% 100%,46% 36%,73% 0,100% 36%,100% 100%)}
-@media(max-width:720px){
-  .atlas-size-key{margin-left:.6em;font-size:10px}
-  .atlas-size-key::before{width:17px;height:11px;margin-right:4px}
-  .atlas-glossary{font-size:10px}
+/* Building size and its key stay with the year controls in both modes. */
+.atlas-modes{display:flex;flex:none;align-items:center;border:1px solid #ae96ac;border-radius:6px;padding:2px;background:#17172f}
+#tag-atlas .atlas-modes button{border-radius:4px;padding:4px 10px;color:#f8eacd;font-weight:600}
+#tag-atlas .atlas-modes button:hover{background:#ffffff25}
+#tag-atlas .atlas-modes button[aria-pressed=true]{color:#231c38;background:#ffce83}
+.atlas-size-key{color:#fff3d9;text-shadow:0 1px 3px #090824}
+#tag-atlas .atlas-size-key .gain{color:#ffbc83;margin-left:4px}
+#tag-atlas .atlas-size-key .loss{color:#92d9ff;margin-left:4px}
+.atlas-rank-line,.atlas-rank-pair{font-size:12px;font-variant-numeric:tabular-nums;border-block:1px solid #c9b898;margin:0 0 10px;background:#ffffff42}
+.atlas-rank-line{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;padding:6px;gap:3px 6px;color:#514460}
+.atlas-rank-line b{text-align:right}
+.atlas-rank-line b{white-space:nowrap}
+.atlas-rank-pair>div,#tag-atlas .atlas-rank-pair button{display:grid;width:100%;grid-template-columns:1fr 92px 38px;gap:4px;align-items:center;padding:5px 4px;text-align:right}
+.atlas-rank-pair>div{font-size:11px;color:#62546c}
+.atlas-rank-pair>div span:first-child,.atlas-rank-pair button span{text-align:left}
+.atlas-rank-pair small{font-size:11px}
+.atlas-rank-pair button i{display:block;font-style:normal;font-size:10.5px;color:#7d6a55}
+#tag-atlas .atlas-rank-pair button{border-top:1px solid #d8d3be}
+#tag-atlas .atlas-rank-pair button:hover{background:#f9e5be}
+#tag-atlas .atlas-rank-pair .gain{color:#a34621}
+#tag-atlas .atlas-rank-pair .loss{color:#245679}
+@media(max-width:900px){
+  #tag-atlas .atlas-modes button{padding:5px 6px}
+  .atlas-map-key{font-size:11px;gap:6px}
+}
+@media(max-width:420px){
+  .atlas-map-key{font-size:10px;gap:4px}
+  #tag-atlas .atlas-modes button{padding:5px 4px}
+  #tag-atlas .atlas-size-key b{margin-left:0}
 }
 @media(max-width:420px){
   .atlas-years{container-type:normal}
@@ -360,4 +384,101 @@ i.atlas-row-icon{display:block}
   #tag-atlas .atlas-ticks button{font-size:10px}
   .atlas-reading{position:absolute;right:8px;top:5px;display:flex;gap:4px;align-items:center;padding:0;border:0;max-width:47%;font-size:10px}
   .atlas-reading strong{flex:none;font-size:10px}
+  .atlas-reading small{display:none}
 }
+
+/* Keep chart controls and their tap areas visible at street and city scale. */
+#tag-atlas{font-size:15px}
+.atlas-walk,.atlas-desc,#tag-atlas .atlas-query,#tag-atlas .atlas-list button,
+#tag-atlas .atlas-examples button,#tag-atlas h3{font-size:14px}
+.atlas-key,.atlas-card-tip,.atlas-axis-x,.atlas-axis-y,.atlas-detail-head small{font-size:12px}
+.atlas-map-head,.atlas-map-foot,.atlas-map-head .atlas-help,.atlas-hovercard,
+.atlas-map-key,.atlas-rank-line,#tag-atlas .atlas-relations button,.atlas-glossary .atlas-notes{font-size:13px}
+.atlas-hovercard{width:min(308px,95%)}
+#tag-atlas .atlas-ticks button{font-size:13px}
+.atlas-map-foot .atlas-x{margin-right:auto}
+.atlas-tools{flex:none}
+#tag-atlas .atlas-tools button:is(:hover,:focus-visible),#tag-atlas .atlas-examples button:hover,
+#tag-atlas .atlas-list button:is(:hover,:focus-visible),#tag-atlas .atlas-relations button:is(:hover,:focus-visible),
+#tag-atlas .atlas-rank-pair button:is(:hover,:focus-visible){background:#ffe2a6;color:#231f38;box-shadow:inset 0 0 0 1px #9e6134}
+#tag-atlas .atlas-tile [data-game]:is(:hover,:focus-visible)::after{content:"";position:absolute;inset:0;box-shadow:inset 0 0 0 3px #ffda8a;pointer-events:none}
+#tag-atlas .atlas-panel .city-like:hover{box-shadow:0 0 0 3px #efab53}
+#tag-atlas .atlas-map-foot{gap:6px}
+#tag-atlas .atlas-map-head .atlas-help.active{color:#ffdd91}
+@media(max-width:1080px){
+  .atlas-map-key,.atlas-map-head,.atlas-map-foot{font-size:12px}
+}
+@media(max-width:720px){
+  .atlas-map-head,.atlas-map-foot,.atlas-map-key,.atlas-axis-x,.atlas-axis-y{font-size:11px}
+  #tag-atlas .atlas-ticks button{font-size:11px}
+  #tag-atlas .atlas-query{font-size:12px}
+  #tag-atlas[data-view=overview] .atlas-desc{font-size:13px}
+  #tag-atlas .atlas-tools button{min-height:29px}
+  .atlas-map-foot .atlas-x{padding:0 2px;line-height:1.3}
+}
+@media(max-width:380px){
+  .atlas-map-key{font-size:10px}
+}
+#tag-atlas .atlas-size-key .even{color:#d8c6ff}
+.atlas-size-key b{white-space:nowrap}
+@media(max-width:420px){
+  #tag-atlas .atlas-map-foot{gap:4px}
+  .atlas-map-foot .atlas-x{letter-spacing:0}
+}
+/* Release-rank chart for an open block, or an open tag and its linked tags (tag-rank-chart.js): release rank on the
+   left axis, success rank on the right, the group's rows between them */
+.atlas-rankchart{margin:10px 0 14px;padding-top:8px;border-top:1px solid #c9b898}
+.atlas-desc+.atlas-rankchart{border-top:0;padding-top:0}
+.atlas-rankchart h3{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin:0 0 2px;font-size:14px}
+.rc-year{font:600 13px system-ui;color:#865a32;font-variant-numeric:tabular-nums}
+.rc-head{display:flex;align-items:end;margin:6px 0 2px;font:10px/1.2 system-ui;color:#7d7462}
+.rc-cap{flex:none;width:var(--strip);white-space:nowrap}
+.rc-cap:last-child{text-align:right;direction:rtl}
+.rc-cols,.rc-item{display:grid;grid-template-columns:44px minmax(0,1fr) minmax(0,1fr) 34px;align-items:center;column-gap:6px}
+.rc-cols{flex:1;padding:0 6px}
+.rc-cols>span{white-space:nowrap}
+.rc-rank,.rc-success{font:600 12px system-ui;font-variant-numeric:tabular-nums;color:#514460}
+.rc-success{text-align:right}
+.rc-body{position:relative}
+.rc-strip{position:absolute;left:0;top:0;overflow:visible}
+.rc-strip.rc-right{left:auto;right:0}
+.rc-strip text{font:9px system-ui;fill:#8b8070;text-anchor:end}
+.rc-right text{text-anchor:start}
+.rc-axis{stroke:#bdb196;stroke-width:1}
+.rc-strip path{fill:none;stroke:#b9b0d2;stroke-width:1}
+.rc-strip circle{fill:#7c70a6;stroke:#fbf6e9;stroke-width:1.5}
+.rc-strip .chosen{stroke:#533453}.rc-strip path.chosen{stroke-width:1.8}
+.rc-strip circle.chosen{fill:#533453;stroke:#fff7df;stroke-width:2}
+.rc-strip :is(path,circle){transition:opacity .15s}
+.atlas-rankchart.pointing .rc-strip :is(path,circle):not(.pointed){opacity:.25}
+.rc-strip path.pointed{stroke:#865a32;stroke-width:2.4}
+.rc-strip circle.pointed{fill:#865a32;stroke:#fff7df;stroke-width:2;r:6px}
+/* Rows are opaque so a row passing another in mid-year covers it instead of mixing the two names. */
+.rc-rows{position:absolute;left:var(--strip);right:var(--strip);top:0;margin:0;padding:0;list-style:none}
+.rc-rows li{position:absolute;left:0;right:0;top:0;height:var(--row);will-change:transform}
+#tag-atlas .rc-rows .rc-item{background:var(--tint,var(--atlas-paper))}
+.rc-rows li:has(>.chosen){z-index:1}
+#tag-atlas .rc-item{width:100%;height:calc(var(--row) - 3px);margin-top:1px;padding:0 6px;border-radius:3px;font-size:12px;color:#302944}
+.rc-name{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-weight:600}
+.rc-bar{display:flex;align-items:center;gap:4px;min-width:0}
+.rc-bar i{flex:none;height:9px;min-width:1px;width:calc((100% - 40px)*var(--k,0));background:#a99fc8;border-radius:0 2px 2px 0}
+.rc-bar em{font:11px system-ui;font-variant-numeric:tabular-nums;color:#514460;white-space:nowrap}
+/* Pointing keeps the slope tint and rings the row in the colour of its lit links */
+#tag-atlas button.rc-item:hover,#tag-atlas button.rc-item:focus-visible,#tag-atlas .rc-rows li.pointed .rc-item:not(.chosen){box-shadow:inset 0 0 0 1.5px #865a32}
+#tag-atlas .rc-item.chosen{background:#533453;color:#fff7df;box-shadow:inset 6px 0 var(--tint,transparent)}   /* the open tag keeps its tint as a stripe */
+.rc-item.chosen :is(.rc-bar em,.rc-rank,.rc-success){color:#fff7df}
+.rc-item.chosen .rc-bar i{background:#f2c98a}
+/* Narrow: the name on the first line, the release rank, bar and success rank under it */
+.atlas-rankchart.narrow .rc-item{grid-template-columns:38px minmax(0,1fr) 30px;row-gap:1px}
+.atlas-rankchart.narrow .rc-name{grid-area:1/1/2/4}
+.atlas-rankchart.narrow .rc-rank{grid-area:2/1}
+.atlas-rankchart.narrow .rc-bar{grid-area:2/2}
+.atlas-rankchart.narrow .rc-success{grid-area:2/3}
+.atlas-rankchart.narrow .rc-cols{display:flex;justify-content:center}
+.atlas-rankchart.narrow .rc-cols>span{display:none}
+/* Tight: slimmer axes, smaller tick labels, and bars without their count (the row's tooltip has it) */
+.atlas-rankchart.tight .rc-strip text{font-size:8px}
+.atlas-rankchart.tight .rc-bar em{display:none}
+.atlas-rankchart.tight :is(.rc-rank,.rc-success){font-size:11px}
+.atlas-rankchart.tight .rc-bar i{width:calc(100%*var(--k,0))}
+.atlas-rankchart.tight #tag-atlas .rc-item,#tag-atlas .atlas-rankchart.tight .rc-item{padding:0 3px;column-gap:4px}

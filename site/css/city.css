@@ -257,4 +257,15 @@ html[lang="en"]{--chapter:"Ink Free","Bradley Hand","Segoe Print","Noteworthy","
   #cap{top:98px}
   #enter{top:94px;font-size:15px;padding:6px 10px}
 }
-@media(prefers-reduced-motion:reduce){#jump.settle .jump-thumb{transition:none}}
+@media(prefers-reduced-motion:reduce){#jump.settle .jump-thumb,#tools,#enter,#cap,#hud,#legend{transition:none}}
+
+/* The skyline key sits between the year labels and search on phones. */
+@media(max-width:700px){
+  #legend{left:10px;right:10px;max-width:none;bottom:85px;display:grid;grid-template-columns:1fr 1fr;gap:4px 8px;font-size:12px;line-height:1.25}
+  #legend>span{display:flex;align-items:center}
+  #legend i{flex:none}
+  #tools{left:10px;right:10px;gap:8px;bottom:40px}
+  #gold,#q{padding:8px;font-size:14px}
+  #search{flex:1;min-width:0}
+  #credit{left:10px;right:10px;bottom:5px;font-size:10px;line-height:1.15;opacity:.8}
+}

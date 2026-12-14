@@ -1,3 +1,4 @@
+import { chartHelp, enablePlotKeys } from './chart-ui.js?v=2';
 // 蒸汽之城 — the dashboard. One filter row scopes everything below it: the headline figures, the niche
 // chart, the distributions and the game list. All numbers are computed in the browser from the same
 // columns and the same stats() the map uses (lens.js), so the two can never disagree.
@@ -17,15 +18,14 @@ const D = {
     kN: 'games match', kLit: 'have 10+ reviews', k100: 'have 100+ reviews', kMed: 'median reviews', kPrice: 'median list price', kPos: 'median positive share',
     vs: (v) => `all of Steam: ${v}`, shareOf: (p) => `${p} of Steam`,
     counted: (c, rest) => (rest ? `Review figures cover the ${c} matching games released by May 2025. The dataset has no review counts for the ${rest} newer ones, so they are left out of those figures rather than counted as zero.` : ''),
-    nicheH: (n) => `${n} niches in this selection: how crowded, and how often noticed`,
-    nicheS: 'Each dot is a tag. Further right means more games competing; higher means a larger share of them reached 100 reviews. Click a dot to filter by that tag.',
+    nicheH: (n) => `Niche visibility scatter plot · ${n} tags`,
     nicheX: 'games carrying the tag (log scale) →', nicheY: 'share with 100+ reviews', nicheRef: (v) => `this selection: ${v}`,
     nicheTip: (r) => `<b>${esc(r.name)}</b>${fmt(r.n)} games · 100+ reviews: ${pc(r.r100)}<br>median reviews ${r.medRev === null ? '–' : fmt(r.medRev)} · median price ${money(r.medPrice)}`,
     nicheEmpty: `Fewer than three tags have ${MIN_TAG} matching games. Loosen the filters to compare niches.`,
     nicheD: (pct, a, b) => `A game counts under each of its eight most-voted tags, so niches overlap. Only tags with at least ${MIN_TAG} matching games are shown. Tags exist for ${pct}% of games, and tagged games are the better-known ones (${a}% have 10+ reviews against ${b}% of all games): compare niches with each other, not with the whole-Steam figures.`,
     tagH: 'The same niches as a table', find: 'Find a tag…', showing: (a, b) => `Showing ${a} of ${b} niches. Click a column to sort, a name to filter.`,
     cols: { name: 'Tag', n: 'Games', lit: '10+ reviews', r100: '100+ reviews', r1000: '1,000+ reviews', medRev: 'Median reviews', medPrice: 'Median price', medPos: 'Median positive' },
-    d1: 'Releases per year', d2: 'Share reaching 10 reviews, by release year', d3: 'Games by list price', d4: 'Games by review count',
+    d1: 'Annual releases bar chart', d2: '10+ review share trend chart', d3: 'List price distribution chart', d4: 'Review count distribution chart',
     d2n: 'Older games have had longer to collect reviews: compare neighbouring years. 2025 covers January to May only.', d4n: 'Games released by May 2025.',
     early: '≤2005', games: 'games', partial: 'Jan only', of: (c, n) => `${c} of ${n} games`,
     bands: ['Free', '< $5', '$5–10', '$10–20', '$20–30', '$30+'], buckets: ['0', '1–9', '10–99', '100–999', '1k–10k', '10k+'], yearCol: 'Year', bandCol: 'Price', bucketCol: 'Reviews',
@@ -38,7 +38,7 @@ const D = {
     by: 'by', pub: 'published by', langs: (n) => `${n} languages`, zh: 'Chinese supported', noZh: 'no Chinese', cutoff: 'Released after May 2025: the dataset has no review count for it.',
     stand: (n, on) => (on ? `Among the ${n} matching games` : `Among all ${n} games`), sRev: (p) => `more reviews than <b class="n">${p}%</b>`, sPos: (p) => `better rated than <b class="n">${p}%</b>`, sPrice: (p) => `priced above <b class="n">${p}%</b>`,
     similar: 'Similar games', simNote: 'By shared tags; rare and leading tags count for more.', noTags: 'No tags in the dataset for this game.', steam: 'Steam page ↗', onMap: 'Find it in the city ↗', niche: 'Show its niche', close: 'Close',
-    concH: (p) => `Across all of Steam, the top 1% of games hold ${p}% of all reviews`, concS: 'Share of all reviews held by the most-reviewed games. Not affected by the filters.', top: (p) => `Top ${p}% of games`,
+    concH: (p) => `Review concentration chart · Top 1% hold ${p}% of reviews`, concS: 'Share of all reviews held by the most-reviewed games. Not affected by the filters.', top: (p) => `Top ${p}% of games`,
     cav: 'What this data can and cannot tell you',
     caveats: (s, e) => [
       `<b>Reviews stop in May 2025.</b> Review counts, owner estimates, playtime and peak players were collected around ${s.reviewCutoff} and not refreshed. The ${fmt(s.afterReviewCutoff)} games released later appear with zero reviews; every review-based figure leaves them out.`,
@@ -61,15 +61,14 @@ const D = {
     kN: '款游戏符合', kLit: '评论达到 10 条', k100: '评论达到 100 条', kMed: '评论中位数', kPrice: '原价中位数', kPos: '好评率中位数',
     vs: (v) => `整个 Steam：${v}`, shareOf: (p) => `占 Steam 的 ${p}`,
     counted: (c, rest) => (rest ? `评论相关的数字只统计 2025 年 5 月前发售的 ${c} 款。之后发售的 ${rest} 款在数据集里没有评论数，所以不计入这些数字，而不是按 0 计。` : ''),
-    nicheH: (n) => `这组游戏里的 ${n} 个品类：有多挤，多容易被看见`,
-    nicheS: '每个点是一个标签。越靠右，竞争的游戏越多；越靠上，其中拿到 100 条评论的比例越高。点一个点，按这个标签筛选。',
+    nicheH: (n) => `品类关注度散点图 · ${n} 个标签`,
     nicheX: '带这个标签的游戏数（对数刻度）→', nicheY: '评论达到 100 条的比例', nicheRef: (v) => `这组游戏整体：${v}`,
     nicheTip: (r) => `<b>${esc(r.name)}</b>${fmt(r.n)} 款 · 评论 ≥ 100：${pc(r.r100)}<br>评论中位数 ${r.medRev === null ? '–' : fmt(r.medRev)} · 价格中位数 ${money(r.medPrice)}`,
     nicheEmpty: `符合条件的游戏达到 ${MIN_TAG} 款的标签不足三个。放宽筛选后才能比较品类。`,
     nicheD: (pct, a, b) => `一款游戏计入它得票最多的八个标签，所以品类之间有重叠。只显示符合条件的游戏不少于 ${MIN_TAG} 款的标签。只有 ${pct}% 的游戏有标签，而且有标签的游戏本身更受关注（其中 ${a}% 的评论达到 10 条，全部游戏是 ${b}%）：品类之间可以互相比较，但不要和全站数字比。`,
     tagH: '同样的品类，表格形式', find: '找一个标签…', showing: (a, b) => `显示 ${b} 个品类中的 ${a} 个。点列名排序，点名称筛选。`,
     cols: { name: '标签', n: '游戏数', lit: '评论 ≥ 10', r100: '评论 ≥ 100', r1000: '评论 ≥ 1,000', medRev: '评论中位数', medPrice: '价格中位数', medPos: '好评率中位数' },
-    d1: '每年发售量', d2: '各发售年份评论达到 10 条的比例', d3: '按原价分布', d4: '按评论数分布',
+    d1: '年度发售量柱状图', d2: '评论达 10 条占比趋势图', d3: '原价分布图', d4: '评论数分布图',
     d2n: '老游戏积累评论的时间更长，应比较相邻年份。2025 年只含 1 至 5 月。', d4n: '只统计 2025 年 5 月前发售的游戏。',
     early: '≤2005', games: '款', partial: '仅 1 月', of: (c, n) => `${n} 款中的 ${c} 款`,
     bands: ['免费', '< $5', '$5–10', '$10–20', '$20–30', '$30+'], buckets: ['0', '1–9', '10–99', '100–999', '1千–1万', '1万+'], yearCol: '年份', bandCol: '价格', bucketCol: '评论数',
@@ -82,7 +81,7 @@ const D = {
     by: '开发', pub: '发行', langs: (n) => `${n} 种语言`, zh: '支持中文', noZh: '无中文', cutoff: '2025 年 5 月之后发售：数据集里没有它的评论数。',
     stand: (n, on) => (on ? `在符合条件的 ${n} 款游戏中` : `在全部 ${n} 款游戏中`), sRev: (p) => `评论数高于 <b class="n">${p}%</b>`, sPos: (p) => `好评率高于 <b class="n">${p}%</b>`, sPrice: (p) => `价格高于 <b class="n">${p}%</b>`,
     similar: '相似游戏', simNote: '按共同标签排序，稀有和靠前的标签权重更高。', noTags: '数据集里这款游戏没有标签。', steam: 'Steam 页面 ↗', onMap: '在城市里找到它 ↗', niche: '看它的品类', close: '关闭',
-    concH: (p) => `在整个 Steam，前 1% 的游戏拿走了 ${p}% 的评论`, concS: '评论最多的那部分游戏占全部评论的比例。不受筛选影响。', top: (p) => `前 ${p}% 的游戏`,
+    concH: (p) => `评论集中度条形图 · 前 1% 的游戏占 ${p}% 的评论`, concS: '评论最多的那部分游戏占全部评论的比例。不受筛选影响。', top: (p) => `前 ${p}% 的游戏`,
     cav: '这份数据能回答什么，不能回答什么',
     caveats: (s, e) => [
       `<b>评论数停在 2025 年 5 月。</b>评论数、拥有量估计、游玩时长和最高在线都在 ${s.reviewCutoff} 前后采集，之后没有更新。此后发售的 ${fmt(s.afterReviewCutoff)} 款游戏显示为 0 条评论；所有与评论有关的数字都不统计它们。`,
@@ -130,9 +129,9 @@ const tagLine = (i) => lens.tagsOf(i).slice(0, 4).map((tg) => esc(ext.tags[tg]))
 
 // ------------------------------------------------------------ chart builders (inline SVG, one series, the whole band is the hover target)
 const niceMax = (v) => { const p = 10 ** Math.floor(Math.log10(v)), m = v / p; return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 2.5 ? 2.5 : m <= 5 ? 5 : 10) * p; };
-function columns(rows, { w = 520, h = 240, max, fmtV, labels = [], every = 1 }) { // rows: {x, v, off, tip, label}
+function columns(rows, { id, w = 520, h = 240, max, fmtV, labels = [], every = 1 }) { // rows: {x, v, off, tip, label}
   const L = 48, R = 10, T = 22, B = 28, pw = w - L - R, ph = h - T - B, bw = pw / rows.length, cw = Math.min(26, bw - 3), top = max || niceMax(Math.max(1, ...rows.map((r) => r.v)));
-  const Y = (v) => T + ph - (v / top) * ph; let s = `<svg class="viz" viewBox="0 0 ${w} ${h}" role="img">`;
+  const Y = (v) => T + ph - (v / top) * ph; let s = `<svg class="viz" viewBox="0 0 ${w} ${h}" role="img" aria-labelledby="chart-${id}">`;
   for (let k = 0; k <= 4; k++) { const v = (top * k) / 4, y = Math.round(Y(v)) + 0.5; s += `<line class="${k ? 'grid' : 'base'}" x1="${L}" x2="${w - R}" y1="${y}" y2="${y}"/><text x="${L - 7}" y="${y + 4}" text-anchor="end">${fmtV(v)}</text>`; }
   rows.forEach((r, k) => {
     const cx = L + bw * (k + 0.5), y = Y(r.v), hh = T + ph - y, rr = Math.min(4, hh / 2, cw / 2);
@@ -142,9 +141,9 @@ function columns(rows, { w = 520, h = 240, max, fmtV, labels = [], every = 1 }) 
   });
   return s + '</svg>';
 }
-function line(rows, { w = 520, h = 240, fmtV, labels = [], every = 2 }) { // rows: {x, v (0..1), off, tip}
+function line(rows, { id, w = 520, h = 240, fmtV, labels = [], every = 2 }) { // rows: {x, v (0..1), off, tip}
   const L = 48, R = 30, T = 22, B = 28, pw = w - L - R, ph = h - T - B, X = (k) => L + (pw * k) / Math.max(1, rows.length - 1), Y = (v) => T + ph - v * ph, bw = pw / Math.max(1, rows.length - 1);
-  let s = `<svg class="viz" viewBox="0 0 ${w} ${h}" role="img">`;
+  let s = `<svg class="viz" viewBox="0 0 ${w} ${h}" role="img" aria-labelledby="chart-${id}">`;
   for (let k = 0; k <= 4; k++) { const y = Math.round(Y(k / 4)) + 0.5; s += `<line class="${k ? 'grid' : 'base'}" x1="${L}" x2="${w - R}" y1="${y}" y2="${y}"/><text x="${L - 7}" y="${y + 4}" text-anchor="end">${fmtV(k / 4)}</text>`; }
   s += `<path class="line" d="${rows.map((r, k) => `${k ? 'L' : 'M'}${X(k).toFixed(1)},${Y(r.v).toFixed(1)}`).join('')}"/>`;
   rows.forEach((r, k) => {
@@ -160,13 +159,13 @@ function nicheChart() {
   const w = 1000, h = 460, L = 54, R = 20, T = 30, B = 46, pw = w - L - R, ph = h - T - B, nmax = Math.max(...rows.map((r) => r.n));
   const x0 = Math.log10(MIN_TAG * 0.85), x1 = Math.log10(nmax * 1.25), ytop = Math.min(1, niceMax(Math.max(0.08, ...rows.map((r) => r.r100)) * 1.05));
   const X = (n) => L + ((Math.log10(n) - x0) / (x1 - x0)) * pw, Y = (v) => T + ph - (v / ytop) * ph;
-  let o = `<svg class="viz" viewBox="0 0 ${w} ${h}" role="img">`;
+  let o = `<svg class="viz" viewBox="0 0 ${w} ${h}" role="group" aria-labelledby="nicheTitle">`;
   for (let k = 0; k <= 4; k++) { const v = (ytop * k) / 4, y = Math.round(Y(v)) + 0.5; o += `<line class="${k ? 'grid' : 'base'}" x1="${L}" x2="${w - R}" y1="${y}" y2="${y}"/><text x="${L - 7}" y="${y + 4}" text-anchor="end">${pc(v)}</text>`; }
   for (const v of [30, 100, 300, 1000, 3000, 10000, 30000, 100000]) if (Math.log10(v) >= x0 && Math.log10(v) <= x1) o += `<line class="grid" x1="${X(v)}" x2="${X(v)}" y1="${T}" y2="${T + ph}"/><text x="${X(v)}" y="${T + ph + 16}" text-anchor="middle">${fmt(v)}</text>`;
   o += `<text class="axis" x="${w - R}" y="${h - 8}" text-anchor="end">${s.nicheX}</text><text class="axis" x="${L - 40}" y="${T - 14}">${s.nicheY}</text>`;
   if (sel.r100 <= ytop) { const y = Math.round(Y(sel.r100)) + 0.5; o += `<line class="ref" x1="${L}" x2="${w - R}" y1="${y}" y2="${y}"/><text class="axis" x="${w - R - 4}" y="${y - 5}" text-anchor="end">${s.nicheRef(pc(sel.r100))}</text>`; }
   const pts = rows.map((r) => ({ r, px: X(r.n), py: Y(r.r100), on: F.tags.includes(r.id) })).sort((a, b) => b.r.n - a.r.n);
-  for (const p of pts) o += `<g data-tip="${esc(s.nicheTip(p.r))}" data-tag="${p.r.id}"><circle class="hit" cx="${p.px}" cy="${p.py}" r="13"/><circle class="pt${p.on ? ' sel' : ''}" cx="${p.px}" cy="${p.py}" r="${p.on ? 7 : 5}"/></g>`;
+  for (const p of pts) o += `<g role="button" tabindex="-1" aria-label="${esc(p.r.name)}, ${fmt(p.r.n)} ${s.games}, ${s.cols.r100} ${pc(p.r.r100)}" data-tip="${esc(s.nicheTip(p.r))}" data-tag="${p.r.id}"><circle class="hit" cx="${p.px}" cy="${p.py}" r="13"/><circle class="pt${p.on ? ' sel' : ''}" cx="${p.px}" cy="${p.py}" r="${p.on ? 7 : 5}"/></g>`;
   // label order: the chosen tags, then the most crowded, the most noticed, the least noticed, then whatever still fits
   const byY = [...pts].sort((a, b) => b.r.r100 - a.r.r100), want = [...new Set([...pts.filter((p) => p.on), ...pts.slice(0, 8), ...byY.slice(0, 8), ...byY.slice(-4), ...pts])], boxes = [];
   const hits = (b) => boxes.some((q) => b[0] < q[0] + q[2] && q[0] < b[0] + b[2] && b[1] < q[1] + q[3] && q[1] < b[1] + b[3]), dotIn = (b, self) => pts.some((p) => p !== self && p.px > b[0] - 5 && p.px < b[0] + b[2] + 5 && p.py > b[1] - 4 && p.py < b[1] + b[3] + 4);
@@ -212,17 +211,21 @@ function tagTable() {
 }
 function fillNiche() {
   const s = t();
-  $('#niche').innerHTML = `<h2>${s.nicheH(fmt(tagRows.filter((r) => r.counted >= 20).length))}</h2><p class="sub">${s.nicheS}</p>${nicheChart()}<p class="def">${s.nicheD(Math.round((100 * ext.coverage.tagged) / ext.n), Math.round(taggedLit * 100), Math.round(baseStats().lit * 100))}</p>`;
+  const brief = lang === 'zh' ? '越往右游戏越多，越往上达到 100 条评论的比例越高。点选标签筛选。' : 'Right means more games. Higher means a larger share reached 100 reviews. Select a dot to filter.';
+  const detail = s.nicheD(Math.round((100 * ext.coverage.tagged) / ext.n), Math.round(taggedLit * 100), Math.round(baseStats().lit * 100));
+  $('#niche').innerHTML = `<h2 id="nicheTitle">${s.nicheH(fmt(tagRows.filter((r) => r.counted >= 20).length))}</h2>${chartHelp(brief, `<p>${detail}</p>`)}${nicheChart()}`;
+  const plot = $('#niche svg');
+  if (plot) enablePlotKeys(plot, '[data-tag]');
   $('#tagsec').innerHTML = `<h3>${s.tagH}</h3><div class="tools" style="margin:.5rem 0 .8rem"><input id="tagfind" type="search" placeholder="${s.find}" value="${esc(ui.tagQ)}"></div><div class="scroll" id="tb-tags">${tagRows.length ? tagTable() : `<p class="empty">${s.nicheEmpty}</p>`}</div>${tools('tags', false)}`;
 }
 function fillDist() {
   const s = t(), yl = (r) => (r.y === 2005 ? s.early : r.y), lit = yrs.filter((r) => r.y >= 2006 && r.counted >= 5), peak = yrs.reduce((a, b) => (b.n > a.n ? b : a), yrs[0]), counted = Math.max(1, sel.counted);
-  const card = (id, title, body, note, head, rows) => `<section class="fig"><h3>${title}</h3>${body}${note ? `<p class="def">${note}</p>` : ''}${twin(id, head, rows)}${tools(id, true)}</section>`;
+  const card = (id, title, body, note, head, rows) => `<section class="fig"><h3 id="chart-${id}">${title}</h3>${body}${note ? `<p class="def">${note}</p>` : ''}${twin(id, head, rows)}${tools(id, true)}</section>`;
   $('#dist').innerHTML =
-    card('years', s.d1, columns(yrs.map((r) => ({ x: yl(r), v: r.n, off: r.y === 2026, tip: `<b>${yl(r)}</b>${fmt(r.n)} ${s.games}${r.y === 2026 ? ' · ' + s.partial : ''}` })), { fmtV: (v) => fmt(v), labels: [yrs.indexOf(peak)], every: 3 }), '', [s.yearCol, s.cols.n], yrs.map((r) => [yl(r), r.n])) +
-    card('lit', s.d2, lit.length > 1 ? line(lit.map((r) => ({ x: r.y, v: r.lit / r.counted, off: r.y === 2025, tip: `<b>${r.y}</b>${pc(r.lit / r.counted)} · ${s.of(fmt(r.lit), fmt(r.counted))}` })), { fmtV: (v) => pc(v), labels: [0, lit.length - 1], every: 3 }) : `<p class="empty">${s.none}</p>`, s.d2n, [s.yearCol, s.cols.n, s.cols.lit], lit.map((r) => [r.y, r.counted, (r.lit / r.counted).toFixed(4)])) +
-    card('price', s.d3, columns(bands.map((v, k) => ({ x: s.bands[k], v, tip: `<b>${s.bands[k]}</b>${fmt(v)} ${s.games} · ${pc(v / Math.max(1, sel.n))}` })), { fmtV: (v) => fmt(v), labels: [0, 1, 2, 3, 4, 5] }), '', [s.bandCol, s.cols.n], bands.map((v, k) => [s.bands[k], v])) +
-    card('revs', s.d4, columns(buckets.map((v, k) => ({ x: s.buckets[k], v, tip: `<b>${s.buckets[k]}</b>${fmt(v)} ${s.games} · ${pc(v / counted)}`, label: pc(v / counted) })), { fmtV: (v) => fmt(v), labels: [0, 1, 2, 3, 4, 5] }), s.d4n, [s.bucketCol, s.cols.n], buckets.map((v, k) => [s.buckets[k], v]));
+    card('years', s.d1, columns(yrs.map((r) => ({ x: yl(r), v: r.n, off: r.y === 2026, tip: `<b>${yl(r)}</b>${fmt(r.n)} ${s.games}${r.y === 2026 ? ' · ' + s.partial : ''}` })), { id: 'years', fmtV: (v) => fmt(v), labels: [yrs.indexOf(peak)], every: 3 }), '', [s.yearCol, s.cols.n], yrs.map((r) => [yl(r), r.n])) +
+    card('lit', s.d2, lit.length > 1 ? line(lit.map((r) => ({ x: r.y, v: r.lit / r.counted, off: r.y === 2025, tip: `<b>${r.y}</b>${pc(r.lit / r.counted)} · ${s.of(fmt(r.lit), fmt(r.counted))}` })), { id: 'lit', fmtV: (v) => pc(v), labels: [0, lit.length - 1], every: 3 }) : `<p class="empty">${s.none}</p>`, s.d2n, [s.yearCol, s.cols.n, s.cols.lit], lit.map((r) => [r.y, r.counted, (r.lit / r.counted).toFixed(4)])) +
+    card('price', s.d3, columns(bands.map((v, k) => ({ x: s.bands[k], v, tip: `<b>${s.bands[k]}</b>${fmt(v)} ${s.games} · ${pc(v / Math.max(1, sel.n))}` })), { id: 'price', fmtV: (v) => fmt(v), labels: [0, 1, 2, 3, 4, 5] }), '', [s.bandCol, s.cols.n], bands.map((v, k) => [s.bands[k], v])) +
+    card('revs', s.d4, columns(buckets.map((v, k) => ({ x: s.buckets[k], v, tip: `<b>${s.buckets[k]}</b>${fmt(v)} ${s.games} · ${pc(v / counted)}`, label: pc(v / counted) })), { id: 'revs', fmtV: (v) => fmt(v), labels: [0, 1, 2, 3, 4, 5] }), s.d4n, [s.bucketCol, s.cols.n], buckets.map((v, k) => [s.buckets[k], v]));
 }
 // the game list: the matching games (or the well-rated / hidden-gem ones among them), sorted, filtered by name
 function listIds() {
